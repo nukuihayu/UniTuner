@@ -170,10 +170,10 @@ skip_dataset_validation = true
 
 ### 合成超分退化
 
-默认采用 Trainer 的两阶段退化。共享裁剪／水平翻转后，原始 HQ 始终作为监督目标：
+默认采用 Trainer 的两阶段退化结构，保留信号相关的相机 ISO 噪声，其中灰彩色噪声能量按 OMGSR 原版高斯范围标定；选中 ISO 后，10% 概率使用 1.5 倍噪声幅度。共享裁剪／水平翻转后，原始 HQ 始终作为监督目标：
 
 1. 第一阶段包含 blur/sinc、resize、Gaussian／Poisson／ISO 噪声和混合压缩，80% 概率打乱整个阶段。
-2. 第二阶段包含可选 blur/sinc、resize、噪声和混合压缩，90% 概率打乱整个阶段。
+2. 第二阶段的可选 blur/sinc、resize 和噪声以 90% 概率打乱顺序，随后执行混合压缩，避免未压缩的 ISO 噪声直接进入输出。
 3. resize 到原生 LQ 网格，再应用可选 sinc。仅保留两阶段内的压缩，全流程共压缩两次。
 4. 回到 HQ 尺寸，再 clip 和 8-bit 量化。
 

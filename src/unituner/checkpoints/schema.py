@@ -72,7 +72,7 @@ def build_resume_identity(
         elif config.model.family == ModelFamily.FLUX3:
             values["timestep_precision_policy"] = "flux3/fraction-cast/multiply1000/1"
     if any(group.degradation is not None and group.degradation.enabled for group in config.dataset.groups.values()):
-        values["degradation_policy"] = "trainer/two-compressions/integer-size/centered/1"
+        values["degradation_policy"] = "trainer/two-compressions/integer-size/centered/2"
     values["dataset_sampling_policy"] = "named-groups/independent-buckets/repeat-before-chunk/short-tail/2"
     values["dataset_group_order"] = list(config.dataset.groups)
     if config.method.kind == "restoration":

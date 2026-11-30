@@ -64,12 +64,14 @@ class NoiseConfig(DistributionConfig, frozen=True):
 
     gaussian_probability: Probability = 0.30
     iso_probability: Probability = 0.50
-    gaussian_sigma: Range = (1.0, 10.0)
-    poisson_scale: Range = (0.05, 1.2)
-    iso_shot_noise: Range = (0.0008, 0.015)
-    iso_read_noise: Range = (0.0001, 0.006)
+    gaussian_sigma: Range = (1.0, 15.0)
+    poisson_scale: Range = (0.05, 2.0)
+    iso_shot_noise: Range = (0.00002, 0.0025)
+    iso_read_noise: Range = (0.000005, 0.0009)
     iso_color_gain: Range = (0.92, 1.15)
-    gray_probability: Probability = 0.25
+    iso_strong_probability: Probability = 0.10
+    iso_strong_scale: Annotated[float, Field(ge=1, le=8)] = 1.5
+    gray_probability: Probability = 0.40
 
     @model_validator(mode="after")
     def validate_noise_probabilities(self) -> Self:
@@ -116,10 +118,10 @@ class StageConfig(DistributionConfig, frozen=True):
 class SecondNoiseConfig(NoiseConfig, frozen=True):
     gaussian_probability: Probability = 0.25
     iso_probability: Probability = 0.60
-    gaussian_sigma: Range = (1.0, 8.0)
+    gaussian_sigma: Range = (1.0, 12.0)
     poisson_scale: Range = (0.05, 1.0)
-    iso_shot_noise: Range = (0.001, 0.02)
-    iso_read_noise: Range = (0.0002, 0.008)
+    iso_shot_noise: Range = (0.00002, 0.0016)
+    iso_read_noise: Range = (0.000005, 0.00065)
     iso_color_gain: Range = (0.9, 1.2)
 
 

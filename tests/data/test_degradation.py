@@ -14,6 +14,7 @@ from unituner.data.degradation.config import (
     CompressionConfig,
     DegradationConfig,
     NoiseConfig,
+    SecondNoiseConfig,
     SecondStageConfig,
     StageConfig,
 )
@@ -51,7 +52,7 @@ def test_finite_deterministic_output_immutable_hq_and_local_rng(scale, shape):
     assert trace[-1]["op"] == "quantize"
 
 
-def test_defaults_match_trainer():
+def test_default_two_stage_recipe():
     cfg = DegradationConfig()
     assert cfg.scale == 4
     assert cfg.first.resize_probabilities == (0.15, 0.75, 0.10)
@@ -190,6 +191,8 @@ def test_two_stages_shuffle_and_compress_once_per_stage(shuffle):
         for stage in (1, 2):
             ops = tuple(event["op"] for event in trace if event.get("stage") == stage)
             assert sorted(ops) == ["blur", "compression", "noise", "resize"]
+            if stage == 2:
+                assert ops[-1] == "compression"
             orders[stage].add(ops)
         final = [event["op"] for event in trace if event.get("stage") is None]
         tails.add(tuple(final[1:]))
@@ -296,7 +299,8 @@ def test_noise_matches_omgsr_add_then_clip_semantics(gaussian, gray):
 
 
 @pytest.mark.parametrize("gray", [False, True])
-def test_iso_noise_matches_signal_dependent_camera_model(gray):
+@pytest.mark.parametrize("strong_probability", [0.0, 1.0])
+def test_iso_noise_matches_signal_dependent_camera_model(gray, strong_probability):
     source = np.random.default_rng(2).uniform(0, 1, (24, 32, 3)).astype(np.float32)
     cfg = NoiseConfig(
         gaussian_probability=0,
@@ -305,6 +309,7 @@ def test_iso_noise_matches_signal_dependent_camera_model(gray):
         iso_shot_noise=(0.002, 0.002),
         iso_read_noise=(0.0005, 0.0005),
         iso_color_gain=(0.95, 1.05),
+        iso_strong_probability=strong_probability,
     )
     trace = []
     actual = add_noise(source, cfg, np.random.default_rng(19), trace=trace)
@@ -314,19 +319,43 @@ def test_iso_noise_matches_signal_dependent_camera_model(gray):
     shot = rng.uniform(0.002, 0.002)
     read = rng.uniform(0.0005, 0.0005)
     gains = np.array([rng.uniform(0.95, 1.05), 1, rng.uniform(0.95, 1.05)], dtype=np.float32)
+    strength = cfg.iso_strong_scale if rng.random() < strong_probability else 1.0
     variance = source * gains * shot + read
     standard = rng.standard_normal(source.shape, dtype=np.float32)
     residual = standard * np.sqrt(variance.clip(1e-10), dtype=np.float32)
+    residual *= strength
     if gray:
         residual = np.repeat(residual.mean(2, keepdims=True), 3, axis=2)
     np.testing.assert_array_equal(actual, np.clip(source + residual, 0, 1).astype(np.float32))
     assert trace[0]["kind"] == "iso"
     assert trace[0]["parameter"]["shot"] == 0.002
+    assert trace[0]["parameter"]["strength"] == strength
 
 
 def test_noise_probabilities_reject_an_overfull_distribution():
     with pytest.raises(ValidationError, match="sum to at most one"):
         NoiseConfig(gaussian_probability=0.6, iso_probability=0.5)
+
+
+@pytest.mark.parametrize("noise_type,gaussian_max", [(NoiseConfig, 15), (SecondNoiseConfig, 12)])
+def test_default_iso_midgray_energy_matches_omgsr_gaussian(noise_type, gaussian_max):
+    source = np.full((64, 96, 3), 0.5, dtype=np.float32)
+    cfg = noise_type(gaussian_probability=0.0, iso_probability=1.0, gray_probability=0.0)
+    strong = []
+    energy = []
+    for seed in range(256):
+        trace = []
+        result = add_noise(source, cfg, np.random.default_rng(seed), trace=trace)
+        rms = float(np.sqrt(np.mean((result - source) ** 2)) * 255)
+        energy.append(rms**2)
+        if trace[0]["parameter"]["strength"] > 1:
+            strong.append(rms)
+        else:
+            assert rms < gaussian_max
+    assert 0 < len(strong) < 64
+    assert max(strong) > 12
+    reference_rms = math.sqrt((1 + gaussian_max + gaussian_max**2) / 3)
+    assert math.sqrt(np.mean(energy)) == pytest.approx(reference_rms, rel=0.1)
 
 
 def test_scale_eight_is_explicit_and_controls_native_grid():

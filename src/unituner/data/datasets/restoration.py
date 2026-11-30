@@ -140,7 +140,7 @@ def index_restoration_pairs(
         records(),
         field="entries",
         context={
-            "schema": "restoration-images-trainer-1" if synthetic else "restoration-images-2",
+            "schema": "restoration-images-trainer-2" if synthetic else "restoration-images-2",
             "degradation": None if degradation is None else degradation.model_dump(mode="json"),
             **({"degradation_revision": revision} if synthetic else {}),
         },

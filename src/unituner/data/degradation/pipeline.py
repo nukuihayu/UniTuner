@@ -215,12 +215,14 @@ def add_noise(
             [_sample(settings.iso_color_gain, rng), 1.0, _sample(settings.iso_color_gain, rng)],
             dtype=np.float32,
         )
+        strength = settings.iso_strong_scale if rng.random() < settings.iso_strong_probability else 1.0
         variance = image.clip(0, 1) * gains * shot + read
         standard = rng.standard_normal(image.shape, dtype=np.float32)
         noise = standard * np.sqrt(variance.clip(1e-10), dtype=np.float32)
+        noise *= strength
         if gray:
             noise = np.repeat(noise.mean(2, keepdims=True), 3, axis=2)
-        parameter = {"shot": shot, "read": read, "gains": gains.tolist()}
+        parameter = {"shot": shot, "read": read, "gains": gains.tolist(), "strength": strength}
         kind = "iso"
     if trace is not None:
         trace.append(
@@ -580,6 +582,10 @@ def degrade_pair(
             operations.insert(0, "blur")
         if order_rng.random() < stage.random_order_probability:
             order_rng.shuffle(operations)
+        if not upstream and index == 2:
+            # Encode the final noise instead of leaving raw ISO grain after compression.
+            operations.remove("compression")
+            operations.append("compression")
         for operation in operations:
             if operation == "blur":
                 is_sinc = blur_rng.random() < stage.sinc_probability

@@ -170,10 +170,10 @@ The switch itself does not change resume identity, allowing unchanged data to re
 
 ### Synthetic super-resolution degradation
 
-The default uses Trainer's two-stage degradation. After shared cropping/flipping, original HQ remains the supervision target:
+The default uses Trainer's two-stage structure with signal-dependent camera ISO noise calibrated to the original OMGSR Gaussian noise energy at midgray; 10% of ISO draws use 1.5 times the noise amplitude. After shared cropping/flipping, original HQ remains the supervision target:
 
 1. Stage one contains blur/sinc, resizing, Gaussian/Poisson/ISO noise and mixed compression; shuffle the whole stage with 80% probability.
-2. Stage two contains optional blur/sinc, resizing, noise and mixed compression; shuffle the whole stage with 90% probability.
+2. Stage two shuffles optional blur/sinc, resizing and noise with 90% probability, then applies mixed compression so raw ISO noise does not pass directly to the output.
 3. Resize to the native LQ grid and apply optional sinc. Each stage compresses once, giving two compression passes in total.
 4. Resize to HQ, then clip and quantize to 8-bit.
 

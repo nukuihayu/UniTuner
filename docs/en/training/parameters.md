@@ -456,7 +456,7 @@ Configure Trainer synthetic degradation here. See [datasets](datasets.md) for th
 | `blur / noise / compression` | `subtable` | SecondBlurConfig / SecondNoiseConfig / SecondCompressionConfig |
 | `blur_probability / sinc_probability` | `0.35 / 0.15` | No scale-dependent probability attenuation / 不随倍率衰减概率 |
 | `resize_probabilities / resize_range` | `[0.25,0.45,0.30] / [0.8,1.1]` | Relative to native LQ; may undershoot before resizing back |
-| `random_order_probability` | `0.9` | Shuffle the entire stage / 打乱整个阶段 |
+| `random_order_probability` | `0.9` | Shuffle blur/resize/noise, then compress / 打乱模糊、缩放和加噪，最后压缩 |
 
 ## `BlurConfig`
 
@@ -477,17 +477,18 @@ Configure Trainer synthetic degradation here. See [datasets](datasets.md) for th
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
 | `gaussian_probability / iso_probability` | `0.30 / 0.50` | Absolute Gaussian and ISO probabilities; the remainder selects Poisson |
-| `gaussian_sigma / poisson_scale` | `[1,10] / [0.05,1.2]` | Trainer standard deviation (8-bit units) / Poisson amplitude / Trainer 幅度 |
-| `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.0008,0.015] / [0.0001,0.006] / [0.92,1.15]` | Trainer-strength FP32 signal-dependent camera ISO model |
-| `gray_probability` | `0.25` | Gray probability for all three noise types |
+| `gaussian_sigma / poisson_scale` | `[1,15] / [0.05,2.0]` | Trainer standard deviation (8-bit units) / Poisson amplitude / Trainer 幅度 |
+| `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.00002,0.0025] / [0.000005,0.0009] / [0.92,1.15]` | Signal-dependent ISO variance: signal * shot + read; read is a variance; midgray energy near OMGSR Gaussian |
+| `iso_strong_probability / iso_strong_scale` | `0.10 / 1.5` | Given ISO, 10% of draws multiply noise amplitude by 1.5 |
+| `gray_probability` | `0.40` | Gray probability for all three noise types |
 
 ## `SecondNoiseConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
 | `gaussian_probability / iso_probability` | `0.25 / 0.60` | Gaussian / ISO; remainder Poisson / 余量为 Poisson |
-| `gaussian_sigma / poisson_scale` | `[1,8] / [0.05,1]` | Other fields inherited / 其余继承 |
-| `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.001,0.02] / [0.0002,0.008] / [0.9,1.2]` | Trainer-strength second-stage ISO ranges |
+| `gaussian_sigma / poisson_scale` | `[1,12] / [0.05,1]` | Other fields inherited / 其余继承 |
+| `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.00002,0.0016] / [0.000005,0.00065] / [0.9,1.2]` | Milder ISO variance at low resolution |
 
 ## `CompressionConfig`
 
