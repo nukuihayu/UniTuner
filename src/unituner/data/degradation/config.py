@@ -84,7 +84,7 @@ class CompressionConfig(DistributionConfig, frozen=True):
     """Probabilities and encoder parameters for JPEG, WebP and JPEG2000."""
 
     codec_probabilities: Probabilities = (0.65, 0.25, 0.10)
-    jpeg_quality: Range = (45.0, 98.0)
+    jpeg_quality: Range = (60.0, 95.0)
     webp_quality: Range = (50.0, 95.0)
     jpeg2000_quality: Range = (65.0, 90.0)
 
@@ -127,7 +127,7 @@ class SecondNoiseConfig(NoiseConfig, frozen=True):
 
 class SecondCompressionConfig(CompressionConfig, frozen=True):
     codec_probabilities: Probabilities = (0.60, 0.30, 0.10)
-    jpeg_quality: Range = (40.0, 100.0)
+    jpeg_quality: Range = (60.0, 100.0)
     webp_quality: Range = (45.0, 95.0)
     jpeg2000_quality: Range = (60.0, 95.0)
 
