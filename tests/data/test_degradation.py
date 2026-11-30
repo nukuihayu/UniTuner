@@ -1,4 +1,4 @@
-"""Check OMGSR-F-1024 degradation semantics and phase-stable resizing."""
+"""Check Trainer degradation, codec roundtrips and centered resizing."""
 
 import math
 import random
@@ -9,13 +9,11 @@ import torch
 from pydantic import ValidationError
 from torch.nn import functional as F
 
-pytest.importorskip("cv2")
 from unituner.data.degradation.config import (
     BlurConfig,
     CompressionConfig,
     DegradationConfig,
     NoiseConfig,
-    SecondCompressionConfig,
     SecondStageConfig,
     StageConfig,
 )
@@ -23,7 +21,6 @@ from unituner.data.degradation.pipeline import (
     _compress,
     _kernel_profile,
     _resize,
-    _resize_modes_for_shape,
     _resize_scale,
     _sample_scale,
     add_noise,
@@ -32,46 +29,6 @@ from unituner.data.degradation.pipeline import (
     mixed_blur_kernel,
     sinc_kernel,
 )
-
-
-@pytest.mark.parametrize("quality", [50, 90])
-def test_jpeg_round_trip_matches_legacy_quantization_and_rgb_order(quality):
-    import cv2
-
-    from unituner.data.degradation.pipeline import _jpeg
-
-    ties = (np.arange(255, dtype=np.float32) + 0.5) / 255
-    values = np.concatenate((np.nextafter(ties, 0), ties, np.nextafter(ties, 1)))
-    image = values.reshape(15, 17, 3)[:, ::-1]
-    bgr = np.ascontiguousarray((image[..., ::-1] * 255).round().astype(np.uint8))
-    success, encoded = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, quality])
-    assert success
-    decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
-    expected = decoded[..., ::-1].astype(np.float32) / 255
-    output = _jpeg(image, quality)
-    assert output.flags.c_contiguous
-    np.testing.assert_array_equal(output, expected)
-
-
-def test_bsrgan_plus_camera_noise_preserves_srgb_values_and_input():
-    from unituner.data.degradation.pipeline import _linear_camera_noise
-
-    values = np.array([0, 0.003, 0.039, 0.04045, 0.041, 0.5, 0.99, 1], dtype=np.float32)
-    pixels = np.resize(values, (8, 9, 3))[:, ::-1]
-    original = pixels.copy()
-    reference_rng = np.random.default_rng(45)
-    actual_rng = np.random.default_rng(45)
-    linear = np.where(pixels <= 0.04045, pixels / 12.92, ((pixels + 0.055) / 1.055) ** 2.4)
-    gain = np.array([reference_rng.uniform(1, 1.8), 1.0, reference_rng.uniform(1, 1.8)], dtype=np.float32)
-    sensor = linear / gain
-    shot = float(reference_rng.uniform(0.0005, 0.006))
-    read = float(reference_rng.uniform(0.00001, 0.0002))
-    noise = reference_rng.standard_normal(pixels.shape, dtype=np.float32) * np.sqrt(sensor * shot + read)
-    rendered = ((sensor + noise) * gain).clip(0, 1)
-    expected = np.where(rendered <= 0.0031308, 12.92 * rendered, 1.055 * rendered ** (1 / 2.4) - 0.055)
-    np.testing.assert_array_equal(_linear_camera_noise(pixels, actual_rng), expected)
-    np.testing.assert_array_equal(pixels, original)
-    assert actual_rng.random() == reference_rng.random()
 
 
 @pytest.mark.parametrize("scale", [1.0, 4.0, 8.0, 16.0, (4.0, 8.0)])
@@ -94,33 +51,19 @@ def test_finite_deterministic_output_immutable_hq_and_local_rng(scale, shape):
     assert trace[-1]["op"] == "quantize"
 
 
-def test_defaults_match_omgsr_flux_1024():
+def test_defaults_match_trainer():
     cfg = DegradationConfig()
     assert cfg.scale == 4
-    assert cfg.first.resize_probabilities == (0.2, 0.7, 0.1)
-    assert cfg.first.resize_range == (0.3, 1.5)
-    assert cfg.first.noise.gaussian_probability == pytest.approx(1 / 3)
-    assert cfg.first.noise.iso_probability == pytest.approx(1 / 3)
-    assert cfg.first.noise.gaussian_sigma == (1.0, 15.0)
-    assert cfg.first.noise.poisson_scale == (0.05, 2.0)
-    assert cfg.first.noise.iso_shot_noise == (0.0008, 0.015)
-    assert cfg.first.noise.iso_read_noise == (0.0001, 0.006)
-    assert cfg.first.noise.iso_color_gain == (0.92, 1.15)
-    assert cfg.first.compression.jpeg_probability == 0.5
-    assert cfg.first.compression.jpeg_quality == (60.0, 95.0)
-    assert cfg.first.compression.webp_quality == (60.0, 95.0)
-    assert cfg.second.blur_probability == 0.5
-    assert cfg.second.resize_probabilities == (0.3, 0.4, 0.3)
-    assert cfg.second.resize_range == (0.8, 1.2)
-    assert cfg.second.noise.gaussian_sigma == (1.0, 12.0)
-    assert cfg.second.noise.poisson_scale == (0.05, 1.0)
-    assert cfg.second.noise.iso_shot_noise == (0.001, 0.02)
-    assert cfg.second.noise.iso_read_noise == (0.0002, 0.008)
-    assert cfg.second.noise.iso_color_gain == (0.9, 1.2)
-    assert cfg.second.compression.jpeg_quality == (60.0, 100.0)
-    assert cfg.second.compression.webp_quality == (60.0, 100.0)
-    assert cfg.final_sinc_probability == 0.8
-    assert cfg.gray_probability == cfg.color_jitter_probability == 0
+    assert cfg.first.resize_probabilities == (0.15, 0.75, 0.10)
+    assert cfg.first.resize_range == (0.5, 1.3)
+    assert cfg.second.resize_range == (0.8, 1.1)
+    assert (cfg.first.random_order_probability, cfg.second.random_order_probability) == (0.8, 0.9)
+    assert (cfg.first.noise.gaussian_probability, cfg.first.noise.iso_probability) == (0.3, 0.5)
+    assert (cfg.second.noise.gaussian_probability, cfg.second.noise.iso_probability) == (0.25, 0.6)
+    assert cfg.first.compression.codec_probabilities == (0.65, 0.25, 0.10)
+    assert cfg.second.compression.codec_probabilities == (0.60, 0.30, 0.10)
+    assert cfg.final_sinc_probability == 0.7
+    assert _kernel_profile(512) == (tuple(range(7, 22, 2)), 21, 13)
     assert _kernel_profile() == (tuple(range(11, 42, 2)), 41, 25)
 
 
@@ -134,22 +77,23 @@ def test_scale_parameter_is_strictly_bounded(scale):
 
 
 @pytest.mark.parametrize("mode", ["bilinear", "bicubic"])
-def test_resize_matches_half_pixel_reference(mode):
+def test_resize_uses_phase_stable_integer_grid(mode):
     source = np.random.default_rng(3).random((101, 99, 3), dtype=np.float32)
     target = (61, 60)
-    actual = _resize(source, *target, np.random.default_rng(0), mode=mode, second_stage=True)
+    actual = _resize(source, *target, np.random.default_rng(0), mode=mode)
     reference = (
-        F.interpolate(torch.from_numpy(source).permute(2, 0, 1)[None], size=target, mode=mode, align_corners=False)[0]
+        F.interpolate(
+            torch.from_numpy(source).double().permute(2, 0, 1)[None],
+            size=target,
+            mode=mode,
+            align_corners=False if mode in ("bilinear", "bicubic") else None,
+            antialias=False,
+        )[0]
         .permute(1, 2, 0)
+        .float()
         .numpy()
     )
-    np.testing.assert_allclose(actual, reference, rtol=0, atol=2e-5)
-
-
-def test_nearest_resize_uses_pixel_centers_and_averages_exact_ties():
-    source = np.array([[[0.0], [1.0], [3.0], [6.0]]], dtype=np.float32)
-    actual = _resize(source, 1, 3, np.random.default_rng(0), mode="nearest", second_stage=True)
-    np.testing.assert_array_equal(actual, np.array([[[0.0], [2.0], [6.0]]], dtype=np.float32))
+    np.testing.assert_array_equal(actual, reference)
 
 
 def test_phase_fix_differs_from_float_scale_factor_on_odd_grids():
@@ -161,32 +105,56 @@ def test_phase_fix_differs_from_float_scale_factor_on_odd_grids():
     assert np.max(np.abs(fixed - old)) > 1e-3
 
 
-def test_blocky_modes_are_only_available_for_second_stage_micro_resizing():
-    source = np.random.default_rng(5).random((101, 99, 3), dtype=np.float32)
-    for shape in ((61, 60), (101, 60), (101, 99), (102, 100)):
-        assert _resize_modes_for_shape(source, *shape) == ("bilinear", "bicubic")
-        assert _resize_modes_for_shape(source, *shape, second_stage=True) == ("area", "bilinear", "bicubic", "nearest")
-    with pytest.raises(ValueError, match="restricted to the second stage"):
-        _resize(source, 202, 198, np.random.default_rng(0), mode="nearest")
-    with pytest.raises(ValueError, match="restricted to the second stage"):
-        _resize(source, 202, 198, np.random.default_rng(0), mode="area")
-    assert _resize(source, 102, 100, np.random.default_rng(0), mode="nearest", second_stage=True).shape == (102, 100, 3)
+@pytest.mark.parametrize(
+    "shape,target", [((101, 99), (61, 60)), ((7, 5), (11, 8)), ((9, 13), (5, 20)), ((1, 1), (3, 4)), ((8, 12), (4, 3))]
+)
+def test_area_resize_matches_fractional_pixel_coverage(shape, target):
+    source = np.random.default_rng(3).random((*shape, 3), dtype=np.float32)
+
+    def weights(source_size, target_size):
+        edges = np.arange(target_size + 1) * source_size / target_size
+        pixels = np.arange(source_size)
+        overlap = np.minimum(edges[1:, None], pixels + 1) - np.maximum(edges[:-1, None], pixels)
+        return overlap.clip(0) * target_size / source_size
+
+    expected = np.einsum("yi,ijc,xj->yxc", weights(shape[0], target[0]), source, weights(shape[1], target[1]))
+    actual = _resize(source, *target, np.random.default_rng(0), mode="area")
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-7)
+    assert actual.dtype == np.float32 and actual.flags.c_contiguous
+    np.testing.assert_allclose(actual.mean((0, 1)), source.mean((0, 1)), rtol=0, atol=1e-6)
 
 
-def test_pipeline_never_uses_blocky_modes_for_delivery_or_final_alignment(monkeypatch):
-    from unituner.data.degradation import pipeline
+@pytest.mark.parametrize("mode", ["area", "bilinear", "bicubic", "nearest"])
+def test_noninteger_resize_chain_keeps_image_center(mode):
+    source = np.zeros((101, 99, 3), dtype=np.float32)
+    source[46:55, 45:54] = 1
+    image = source
+    for shape in ((61, 60), (21, 19), (101, 99)):
+        image = _resize(image, *shape, np.random.default_rng(0), mode=mode)
+    yy, xx = np.indices(source.shape[:2])
+    mass = image[..., 0].astype(np.float64)
+    np.testing.assert_allclose(
+        [(mass * yy).sum() / mass.sum(), (mass * xx).sum() / mass.sum()], [50, 49], atol=2e-5, rtol=0
+    )
 
-    calls = []
-    original = pipeline._resize
 
-    def track(image, height, width, rng, **options):
-        calls.append(((height, width), options.get("second_stage", False)))
-        return original(image, height, width, rng, **options)
+def test_bilinear_roundtrip_retains_pixel_coordinates_on_odd_grids():
+    yy, xx = np.indices((101, 99), dtype=np.float32)
+    source = np.stack((yy / 100, xx / 100, (yy + xx) / 200), axis=-1)
+    resized = _resize(source, 61, 60, np.random.default_rng(0), mode="bilinear")
+    restored = _resize(resized, 101, 99, np.random.default_rng(0), mode="bilinear")
+    np.testing.assert_allclose(restored[3:-3, 3:-3], source[3:-3, 3:-3], rtol=0, atol=2e-7)
 
-    monkeypatch.setattr(pipeline, "_resize", track)
-    degrade_pair(torch.rand(3, 64, 64), DegradationConfig(scale=4), 17)
-    assert [second_stage for _, second_stage in calls] == [False, True, False, False]
-    assert calls[-1][0] == (64, 64)
+
+def test_nearest_resize_is_centered_and_reflection_symmetric():
+    source = np.arange(15, dtype=np.float32).reshape(1, 5, 3)
+    actual = _resize(source, 1, 2, np.random.default_rng(0), mode="nearest")
+    np.testing.assert_array_equal(actual, source[:, [1, 3]])
+    for shape in ((4, 2), (3, 10), (7, 3)):
+        source = np.random.default_rng(9).random((6, 8, 3), dtype=np.float32)
+        actual = _resize(source, *shape, np.random.default_rng(0), mode="nearest")
+        reflected = _resize(source[::-1, ::-1], *shape, np.random.default_rng(0), mode="nearest")
+        np.testing.assert_allclose(actual, reflected[::-1, ::-1], atol=1e-7, rtol=0)
 
 
 def test_scale_range_is_continuous_deterministic_and_uses_integer_grid():
@@ -206,33 +174,44 @@ def test_scale_range_is_continuous_deterministic_and_uses_integer_grid():
     assert result.shape == (3, 129, 193)
 
 
-def test_fixed_two_stage_order_and_both_final_orders():
+@pytest.mark.parametrize("shuffle", [0.0, 1.0])
+def test_two_stages_shuffle_and_compress_once_per_stage(shuffle):
     cfg = DegradationConfig(
         scale=8,
         final_sinc_probability=1,
-        first=StageConfig(sinc_probability=0),
-        second=SecondStageConfig(blur_probability=1, sinc_probability=0),
+        first=StageConfig(sinc_probability=0, random_order_probability=shuffle),
+        second=SecondStageConfig(blur_probability=1, sinc_probability=0, random_order_probability=shuffle),
     )
+    orders = {1: set(), 2: set()}
     tails = set()
-    for seed in range(64):
+    for seed in range(24):
         trace = []
-        degrade_image(torch.full((3, 128, 192), 0.5), cfg, seed, trace=trace)
-        ops = [event["op"] for event in trace]
-        assert ops[:8] == ["source", "blur", "resize", "noise", "compression", "blur", "resize", "noise"]
-        tails.add(tuple(ops[8:]))
-        assert next(event for event in trace if event["op"] == "native_lq")["shape"] == [16, 24]
-        assert len([event for event in trace if event["op"] == "noise"]) == 2
+        degrade_image(torch.full((3, 64, 96), 0.5), cfg, seed, trace=trace)
+        for stage in (1, 2):
+            ops = tuple(event["op"] for event in trace if event.get("stage") == stage)
+            assert sorted(ops) == ["blur", "compression", "noise", "resize"]
+            orders[stage].add(ops)
+        final = [event["op"] for event in trace if event.get("stage") is None]
+        tails.add(tuple(final[1:]))
+        assert next(event for event in trace if event["op"] == "native_lq")["shape"] == [8, 12]
+        assert sum(event["op"] == "compression" for event in trace) == 2
+    for stage_orders in orders.values():
+        if shuffle:
+            assert len(stage_orders) > 1
+        else:
+            assert stage_orders == {("blur", "resize", "noise", "compression")}
     assert tails == {
-        ("delivery_resize", "final_sinc", "compression", "native_lq", "alignment", "quantize"),
-        ("compression", "delivery_resize", "final_sinc", "native_lq", "alignment", "quantize"),
+        ("delivery_resize", "final_sinc", "native_lq", "alignment", "quantize"),
     }
 
 
-def test_blur_kernel_matches_analytic_gaussian_and_flux_support():
+@pytest.mark.parametrize("resolution", [512, 1024])
+def test_blur_kernel_matches_analytic_gaussian_and_resolution_support(resolution):
     cfg = BlurConfig(sigma=(2.0, 2.0), probabilities=(1.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+    profile = _kernel_profile(resolution)
     sizes = set()
     for seed in range(100):
-        kernel = mixed_blur_kernel(np.random.default_rng(seed), cfg)
+        kernel = mixed_blur_kernel(np.random.default_rng(seed), cfg, profile=profile)
         support = np.flatnonzero(kernel.max(0) > 0)
         size = int(support[-1] - support[0] + 1)
         sizes.add(size)
@@ -240,8 +219,8 @@ def test_blur_kernel_matches_analytic_gaussian_and_flux_support():
         axis = np.arange(size) - size // 2
         expected = np.exp(-(axis[:, None] ** 2 + axis[None, :] ** 2) / 8)
         np.testing.assert_allclose(actual, expected / expected.sum(), rtol=1e-6, atol=1e-8)
-        assert kernel.shape == (41, 41)
-    assert sizes == set(range(11, 42, 2))
+        assert kernel.shape == (profile[1], profile[1])
+    assert sizes == set(profile[0])
 
 
 def test_sinc_is_untapered_official_circular_filter():
@@ -258,11 +237,11 @@ def test_sinc_is_untapered_official_circular_filter():
 
 def test_second_stage_can_undershoot_native_lq_with_integer_phase_stable_size():
     cfg = DegradationConfig()
-    assert cfg.first.resize_range == (0.3, 1.5)
-    assert cfg.second.resize_range == (0.8, 1.2)
+    assert cfg.first.resize_range == (0.5, 1.3)
+    assert cfg.second.resize_range == (0.8, 1.1)
     draws = [_resize_scale(cfg.second, np.random.default_rng(seed)) for seed in range(1000)]
     assert min(draws) >= 0.8 and min(draws) < 0.81
-    assert 1.19 < max(draws) <= 1.2
+    assert 1.09 < max(draws) <= 1.1
     undershot = False
     for seed in range(64):
         trace = []
@@ -274,12 +253,17 @@ def test_second_stage_can_undershoot_native_lq_with_integer_phase_stable_size():
     assert undershot
 
 
-def test_1024_four_x_point_eight_case_rounds_to_nearest_integer_before_delivery(monkeypatch):
-    monkeypatch.setattr("unituner.data.degradation.pipeline._resize_scale", lambda *_: 0.8)
+def test_second_stage_rounds_original_grid_only_once(monkeypatch):
+    from unituner.data.degradation import pipeline
+
+    monkeypatch.setattr(
+        pipeline, "_resize_scale", lambda stage, rng, scale: 1.2 if isinstance(stage, SecondStageConfig) else 1.0
+    )
     trace = []
-    degrade_image(torch.full((3, 1024, 1024), 0.5), DegradationConfig(scale=4), 1, trace=trace)
-    assert [event["shape"] for event in trace if event["op"] == "resize"] == [[819, 819], [205, 205]]
-    assert next(event for event in trace if event["op"] == "native_lq")["shape"] == [256, 256]
+    degrade_pair(torch.full((3, 131, 193), 0.5), DegradationConfig(scale=4.7), 7, trace=trace)
+    second = next(event for event in trace if event["op"] == "resize" and event["stage"] == 2)
+    assert second["shape"] == [int(131 / 4.7 * 1.2), int(193 / 4.7 * 1.2)]
+    assert second["shape"][0] != int(int(131 / 4.7) * 1.2)
 
 
 @pytest.mark.parametrize("gaussian", [False, True])
@@ -301,7 +285,9 @@ def test_noise_matches_omgsr_add_then_clip_semantics(gaussian, gray):
         sigma = rng.uniform(1, 30)
         residual = rng.normal(0, sigma / 255, (48, 64, 1 if gray else 3))
     else:
-        signal = (source * np.array([0.2989, 0.5870, 0.1140])).sum(2, keepdims=True) if gray else source
+        signal = (
+            (source[..., 0] * 0.2989 + source[..., 1] * 0.587 + source[..., 2] * 0.114)[..., None] if gray else source
+        )
         signal = np.clip(np.round(signal * 255), 0, 255) / 255
         levels = 2 ** math.ceil(math.log2(np.unique(signal).size))
         amplitude = rng.uniform(0.05, 3)
@@ -355,38 +341,34 @@ def test_scale_eight_is_explicit_and_controls_native_grid():
     torch.testing.assert_close(result * 255, (result * 255).round(), atol=2e-5, rtol=0)
 
 
-def test_jpeg_and_webp_quality_schema_and_sampling():
-    assert CompressionConfig().jpeg_quality == (60.0, 95.0)
-    assert CompressionConfig().webp_quality == (60.0, 95.0)
-    assert SecondCompressionConfig().jpeg_quality == (60.0, 100.0)
-    assert SecondCompressionConfig().webp_quality == (60.0, 100.0)
-    with pytest.raises(ValidationError):
-        CompressionConfig(jpeg_quality=(100.0, 100.0))
-    with pytest.raises(ValidationError):
-        CompressionConfig(webp_quality=(0.0, 95.0))
+@pytest.mark.parametrize("codec", ["jpeg", "webp", "jpeg2000"])
+@pytest.mark.parametrize("shape", [(48, 64), (3, 5), (1, 1)])
+def test_compression_roundtrip_preserves_shape_and_rgb(codec, shape):
+    probabilities = tuple(float(name == codec) for name in ("jpeg", "webp", "jpeg2000"))
+    settings = CompressionConfig(
+        codec_probabilities=probabilities,
+        jpeg_quality=(100.0, 100.0),
+        webp_quality=(100.0, 100.0),
+        jpeg2000_quality=(1000.0, 1000.0),
+    )
+    source = np.broadcast_to(np.array([0.8, 0.3, 0.1], dtype=np.float32), (*shape, 3)).copy()
+    trace = []
+    result = _compress(source, settings, np.random.default_rng(5), trace)
+    assert result.shape == source.shape and result.dtype == np.float32
+    np.testing.assert_allclose(result, source, atol=3 / 255, rtol=0)
+    assert trace[0]["codec"] == codec
 
-    source = np.random.default_rng(3).random((32, 40, 3), dtype=np.float32)
-    for jpeg, codec in ((True, "diffjpeg"), (False, "webp")):
-        trace = []
-        settings = CompressionConfig(
-            jpeg_probability=float(jpeg),
-            jpeg_quality=(80.0, 80.0),
-            webp_quality=(80.0, 80.0),
-        )
-        result = _compress(source, settings, np.random.default_rng(5), trace)
-        assert result.shape == source.shape and result.dtype == np.float32
-        assert np.isfinite(result).all() and result.min() >= 0 and result.max() <= 1
-        assert trace == [{"op": "compression", "codec": codec, "quality": 80.0, "shape": [32, 40]}]
 
-    codecs = set()
-    for seed in range(32):
-        trace = []
-        degrade_image(torch.full((3, 128, 128), 0.5), DegradationConfig(), seed, trace=trace)
-        compressions = [event for event in trace if event["op"] == "compression"]
-        assert 60 <= compressions[0]["quality"] < 95
-        assert 60 <= compressions[1]["quality"] < 100
-        codecs.update(event["codec"] for event in compressions)
-    assert codecs == {"diffjpeg", "webp"}
+def test_compression_rejects_invalid_codec_weights_and_quality():
+    with pytest.raises(ValidationError):
+        CompressionConfig(codec_probabilities=(0.6, 0.3, 0.2))
+    for kwargs in (
+        {"jpeg_quality": (0.0, 95.0)},
+        {"webp_quality": (20.0, 101.0)},
+        {"jpeg2000_quality": (60.0, 1001.0)},
+    ):
+        with pytest.raises(ValidationError):
+            CompressionConfig(**kwargs)
 
 
 @pytest.mark.parametrize("shape", [(45, 70), (9, 13)])

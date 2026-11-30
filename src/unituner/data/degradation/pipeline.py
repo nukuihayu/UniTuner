@@ -1,4 +1,4 @@
-"""OMGSR-F-1024 two-stage degradation with phase-stable interpolation."""
+"""Trainer two-stage degradation with centered integer-grid interpolation."""
 
 import math
 
@@ -16,6 +16,9 @@ from unituner.data.degradation.config import (
     ExtremeDegradationConfig,
     NoiseConfig,
     Scale,
+    SecondBlurConfig,
+    SecondCompressionConfig,
+    SecondNoiseConfig,
     SecondStageConfig,
     StageConfig,
 )
@@ -23,44 +26,57 @@ from unituner.data.degradation.diffjpeg import diffjpeg
 from unituner.data.degradation.resize import resize_centered, scaled_shape
 
 type Pixels = NDArray[np.float32]
+type KernelProfile = tuple[tuple[int, ...], int, int]
 
-_RESIZE_MODES = ("bilinear", "bicubic")
-_SECOND_STAGE_RESIZE_MODES = ("area", "bilinear", "bicubic", "nearest")
+_RESIZE_MODES = ("area", "bilinear", "bicubic", "nearest")
 _KERNEL_SIZES = tuple(range(11, 42, 2))
 _KERNEL_MAX = 41
 _KERNEL_MID = 25
+
+
 _REAL_ESRGAN_RESIZE_MODES = ("area", "bilinear", "bicubic")
-_WIDE_KERNEL = (_KERNEL_SIZES, _KERNEL_MAX, _KERNEL_MID)
-_SMALL_KERNEL = (tuple(range(7, 22, 2)), 21, 13)
+_LEGACY_ALIGNMENT_MODES = ("bilinear", "bicubic")
 _JPEG_DECODE_RGB = getattr(cv2, "IMREAD_COLOR_RGB", None)
 _JPEG_BYTE_TO_FLOAT = np.arange(256, dtype=np.float32) / 255
 
 
-_UPSTREAM_RECIPE = "adabridge_dnf_omgsr"
-
-
-def _upstream_stages() -> tuple[StageConfig, StageConfig]:
-    first = StageConfig()
-    second = SecondStageConfig(resize_range=(0.6, 1.2))
-    updates = {"gaussian_probability": 0.5, "iso_probability": 0.0}
-    return (
-        first.model_copy(
-            update={
-                "noise": first.noise.model_copy(update=updates),
-                "compression": first.compression.model_copy(update={"jpeg_probability": 1.0}),
-            }
+def _upstream_stages() -> tuple[StageConfig, SecondStageConfig]:
+    """Keep the published OMGSR rotation independent of Trainer defaults."""
+    probabilities = (0.45, 0.25, 0.12, 0.03, 0.12, 0.03)
+    first = StageConfig(
+        blur=BlurConfig(sigma=(0.2, 3.0), probabilities=probabilities),
+        sinc_probability=0.1,
+        resize_probabilities=(0.2, 0.7, 0.1),
+        resize_range=(0.3, 1.5),
+        random_order_probability=0.0,
+        noise=NoiseConfig(
+            gaussian_probability=0.5,
+            iso_probability=0.0,
+            gaussian_sigma=(1.0, 15.0),
+            poisson_scale=(0.05, 2.0),
+            gray_probability=0.4,
         ),
-        second.model_copy(
-            update={
-                "noise": second.noise.model_copy(update=updates),
-                "compression": second.compression.model_copy(update={"jpeg_probability": 1.0}),
-            }
-        ),
+        compression=CompressionConfig(codec_probabilities=(1.0, 0.0, 0.0), jpeg_quality=(60.0, 95.0)),
     )
+    second = SecondStageConfig(
+        blur=SecondBlurConfig(sigma=(0.2, 1.5), probabilities=probabilities),
+        blur_probability=0.5,
+        sinc_probability=0.1,
+        resize_probabilities=(0.3, 0.4, 0.3),
+        resize_range=(0.6, 1.2),
+        random_order_probability=0.0,
+        noise=SecondNoiseConfig(
+            gaussian_probability=0.5, iso_probability=0.0, gaussian_sigma=(1.0, 12.0), gray_probability=0.4
+        ),
+        compression=SecondCompressionConfig(codec_probabilities=(1.0, 0.0, 0.0), jpeg_quality=(60.0, 100.0)),
+    )
+    return first, second
 
 
-def _kernel_profile() -> tuple[tuple[int, ...], int, int]:
-    """Return OMGSR-F-1024's fixed kernel support."""
+def _kernel_profile(resolution: int = 1024) -> KernelProfile:
+    """Use Trainer's small kernels for 512px crops and large kernels otherwise."""
+    if resolution == 512:
+        return tuple(range(7, 22, 2)), 21, 13
     return _KERNEL_SIZES, _KERNEL_MAX, _KERNEL_MID
 
 
@@ -80,8 +96,8 @@ def sinc_kernel(size: int, cutoff: float) -> Pixels:
     return (kernel / kernel.sum()).float().numpy()
 
 
-def _sinc_kernel(rng: np.random.Generator, *, stage: bool = False, profile=_WIDE_KERNEL) -> Pixels:
-    sizes, support, threshold = profile
+def _sinc_kernel(rng: np.random.Generator, *, stage: bool = False, profile: KernelProfile | None = None) -> Pixels:
+    sizes, support, threshold = _kernel_profile() if profile is None else profile
     size = int(rng.choice(sizes))
     minimum = math.pi / (5 if stage and size >= threshold else 3)
     return _pad_kernel(sinc_kernel(size, float(rng.uniform(minimum, math.pi))), support)
@@ -95,9 +111,11 @@ def _sample_scale(scale: Scale, rng: np.random.Generator) -> float:
     return _sample(scale, rng) if isinstance(scale, tuple) else scale
 
 
-def mixed_blur_kernel(rng: np.random.Generator, settings: BlurConfig, *, profile=_WIDE_KERNEL) -> Pixels:
+def mixed_blur_kernel(
+    rng: np.random.Generator, settings: BlurConfig, *, profile: KernelProfile | None = None
+) -> Pixels:
     """Sample and pad an OMGSR-F mixed blur kernel."""
-    sizes, support, _ = profile
+    sizes, support, _ = _kernel_profile() if profile is None else profile
     size = int(rng.choice(sizes))
     kind = int(rng.choice(6, p=settings.probabilities))
     sigma_x = _sample(settings.sigma, rng)
@@ -138,11 +156,6 @@ def _filter(image: Pixels, kernel: Pixels) -> Pixels:
     return F.conv2d(value, weight, groups=3)[0].permute(1, 2, 0).contiguous().numpy()
 
 
-def _resize_modes_for_shape(image: Pixels, height: int, width: int, *, second_stage: bool = False) -> tuple[str, ...]:
-    """Keep block-preserving interpolation inside the small second-stage resize only."""
-    return _SECOND_STAGE_RESIZE_MODES if second_stage else _RESIZE_MODES
-
-
 def _resize(
     image: Pixels,
     height: int,
@@ -153,26 +166,20 @@ def _resize(
     second_stage: bool = False,
     upstream: bool = False,
 ) -> Pixels:
-    """Resize on the integer grid so repeated half-pixel mappings compose."""
-    available = (
-        _REAL_ESRGAN_RESIZE_MODES
-        if upstream
-        else _resize_modes_for_shape(image, height, width, second_stage=second_stage)
-    )
+    """Resample every recipe on the same centered integer pixel grid."""
+    available = _REAL_ESRGAN_RESIZE_MODES if upstream else _RESIZE_MODES
     selected = str(rng.choice(available)) if mode is None else mode
-    if selected not in _SECOND_STAGE_RESIZE_MODES:
-        raise ValueError(f"Unsupported OMGSR resize mode: {selected}")
     if selected not in available:
-        raise ValueError("Area and nearest resize are restricted to the second stage")
+        raise ValueError(f"Unsupported resize mode: {selected}")
     return resize_centered(image, (max(1, height), max(1, width)), selected)
 
 
-def _resize_scale(stage: StageConfig, rng: np.random.Generator) -> float:
+def _resize_scale(stage: StageConfig, rng: np.random.Generator, scale: float = 16.0) -> float:
     direction = int(rng.choice(3, p=stage.resize_probabilities))
     if direction == 0:
         return float(rng.uniform(1, stage.resize_range[1]))
     if direction == 1:
-        return float(rng.uniform(stage.resize_range[0], 1))
+        return float(rng.uniform(min(1.0, max(stage.resize_range[0], 1 / scale)), 1))
     return 1.0
 
 
@@ -193,7 +200,9 @@ def add_noise(
         noise = rng.normal(0, parameter / 255, shape)
         kind = "gaussian"
     elif kind_index == 1:
-        signal = (image * np.array([0.2989, 0.5870, 0.1140])).sum(2, keepdims=True) if gray else image
+        signal = (
+            (image[..., 0] * 0.2989 + image[..., 1] * 0.5870 + image[..., 2] * 0.1140)[..., None] if gray else image
+        )
         signal = (signal * 255).round().clip(0, 255) / 255
         levels = 2 ** math.ceil(math.log2(max(1, np.unique(signal).size)))
         parameter = _sample(settings.poisson_scale, rng)
@@ -227,34 +236,48 @@ def add_noise(
     return (image + noise).clip(0, 1).astype(np.float32)
 
 
-def _webp(image: Pixels, quality: float) -> Pixels:
-    bgr = np.ascontiguousarray((image.clip(0, 1)[..., ::-1] * 255).round().astype(np.uint8))
-    success, encoded = cv2.imencode(".webp", bgr, [int(cv2.IMWRITE_WEBP_QUALITY), round(quality)])
-    if not success:
-        raise RuntimeError("OpenCV failed to encode WebP degradation")
-    decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
-    if decoded is None:
-        raise RuntimeError("OpenCV failed to decode WebP degradation")
-    return (decoded[..., ::-1].astype(np.float32) / 255).copy()
-
-
 def _compress(
     image: Pixels,
     settings: CompressionConfig,
     rng: np.random.Generator,
     trace: list[dict] | None,
+    *,
+    upstream: bool = False,
 ) -> Pixels:
-    jpeg = rng.random() < settings.jpeg_probability
-    bounds = settings.jpeg_quality if jpeg else settings.webp_quality
+    if upstream:
+        rng.random()
+        quality = _sample(settings.jpeg_quality, rng)
+        if np.float32(quality) >= 100:
+            quality = float(np.nextafter(np.float32(100), np.float32(0)))
+        result = diffjpeg(image.clip(0, 1).astype(np.float32), quality)
+        if trace is not None:
+            trace.append({"op": "compression", "codec": "diffjpeg", "quality": quality, "shape": list(image.shape[:2])})
+        return result
+    codec = str(rng.choice(("jpeg", "webp", "jpeg2000"), p=settings.codec_probabilities))
+    bounds, extension, flag = {
+        "jpeg": (settings.jpeg_quality, ".jpg", cv2.IMWRITE_JPEG_QUALITY),
+        "webp": (settings.webp_quality, ".webp", cv2.IMWRITE_WEBP_QUALITY),
+        "jpeg2000": (settings.jpeg2000_quality, ".jp2", cv2.IMWRITE_JPEG2000_COMPRESSION_X1000),
+    }[codec]
     quality = _sample(bounds, rng)
-    if jpeg and np.float32(quality) >= 100:
-        quality = float(np.nextafter(np.float32(100), np.float32(0)))
-    result = diffjpeg(image.clip(0, 1).astype(np.float32), quality) if jpeg else _webp(image, quality)
+    rgb = np.rint(image.clip(0, 1) * 255).astype(np.uint8)
+    height, width = rgb.shape[:2]
+    # OpenJPEG's default wavelet pyramid requires at least 32 pixels on each axis.
+    if codec == "jpeg2000" and min(height, width) < 32:
+        rgb = np.pad(rgb, ((0, max(0, 32 - height)), (0, max(0, 32 - width)), (0, 0)), mode="reflect")
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    success, encoded = cv2.imencode(extension, bgr, [flag, round(quality)])
+    if not success:
+        raise RuntimeError(f"OpenCV failed to encode {codec} degradation")
+    decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+    if decoded is None:
+        raise RuntimeError(f"OpenCV failed to decode {codec} degradation")
+    result = cv2.cvtColor(decoded[:height, :width], cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     if trace is not None:
         trace.append(
             {
                 "op": "compression",
-                "codec": "diffjpeg" if jpeg else "webp",
+                "codec": codec,
                 "quality": quality,
                 "shape": list(image.shape[:2]),
             }
@@ -474,7 +497,7 @@ def degrade_bsrgan_plus_native(
 def select_bsrgan_plus_alignment_mode(seed: int) -> str:
     """Sample the final centered upsampling mode independently of native degradation."""
     rng = np.random.default_rng(np.random.SeedSequence([seed, 0x414C]))
-    return str(rng.choice(_RESIZE_MODES))
+    return str(rng.choice(_LEGACY_ALIGNMENT_MODES))
 
 
 def select_extreme_scale(settings: ExtremeDegradationConfig, seed: int) -> int | None:
@@ -491,7 +514,7 @@ def degrade_pair(
     *,
     trace: list[dict] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return aligned OMGSR-F LQ and the unchanged HQ supervision target."""
+    """Return Trainer-degraded aligned LQ and the unchanged HQ supervision target."""
     if (
         high.device.type != "cpu"
         or high.dtype != torch.float32
@@ -519,69 +542,70 @@ def degrade_pair(
             low = (low * 255).round() / 255
             return torch.from_numpy(low).permute(2, 0, 1).contiguous(), high.clone()
     rng = np.random.default_rng(seed)
-    streams = [np.random.default_rng(child) for child in np.random.SeedSequence(seed).spawn(13)]
+    streams = [np.random.default_rng(child) for child in np.random.SeedSequence(seed).spawn(15)]
     image = high.detach().permute(1, 2, 0).numpy().copy()
     height, width = image.shape[:2]
     upstream = settings.upstream_rotation
-    if upstream:
-        first, second = _upstream_stages()
-        small_grid = (height, width) == (512, 512)
-        scale = 4.0 if small_grid else 8.0
-        kernel_profile = _SMALL_KERNEL if small_grid else _WIDE_KERNEL
-    else:
-        first, second = settings.first, settings.second
-        scale = _sample_scale(settings.scale, streams[12])
-        kernel_profile = _WIDE_KERNEL
-    if upstream:
-        target = (max(1, height // int(scale)), max(1, width // int(scale)))
-    else:
-        target = (max(1, int(height / scale)), max(1, int(width / scale)))
+    first, second = _upstream_stages() if upstream else (settings.first, settings.second)
+    scale = (4.0 if (height, width) == (512, 512) else 8.0) if upstream else _sample_scale(settings.scale, streams[12])
+    target = (max(1, int(height / scale)), max(1, int(width / scale)))
+    profile = _kernel_profile(512 if (height, width) == (512, 512) else 1024)
 
     def record(op: str, value: Pixels, **params) -> None:
         if trace is not None:
             trace.append({"op": op, "shape": list(value.shape[:2]), **params})
 
     if upstream:
-        record("source", image, scale=scale, target=list(target), recipe=_UPSTREAM_RECIPE)
+        record("source", image, scale=scale, target=list(target), recipe="adabridge_dnf_omgsr")
     elif isinstance(settings.scale, tuple):
         record("source", image, scale=scale, scale_range=list(settings.scale), target=list(target))
     else:
         record("source", image, scale=scale, target=list(target))
 
-    def blur(value: Pixels, stage: StageConfig, index: int, profile) -> Pixels:
-        blur_rng = streams[(index - 1) * 4]
-        is_sinc = blur_rng.random() < stage.sinc_probability
-        kernel = (
-            _sinc_kernel(blur_rng, stage=True, profile=profile)
-            if is_sinc
-            else mixed_blur_kernel(blur_rng, stage.blur, profile=profile)
+    for index, stage in enumerate((first, second), 1):
+        offset = (index - 1) * 4
+        blur_rng, resize_rng, noise_rng, codec_rng = streams[offset : offset + 4]
+        order_rng = streams[12 + index]
+        factor = _resize_scale(stage, resize_rng, scale)
+        base = (height, width) if index == 1 else (height / scale, width / scale)
+        requested = (
+            scaled_shape((height, width) if index == 1 else target, factor)
+            if upstream
+            else (max(1, int(base[0] * factor)), max(1, int(base[1] * factor)))
         )
-        record("stage_sinc" if is_sinc else "blur", value, stage=index, kernel=kernel.tolist())
-        return _filter(value, kernel)
-
-    image = blur(image, first, 1, kernel_profile)
-    resize_rng, noise_rng, codec_rng = streams[1:4]
-    factor = _resize_scale(first, resize_rng)
-    requested = scaled_shape((height, width), factor)
-    image = _resize(image, *requested, resize_rng, upstream=upstream)
-    record("resize", image, stage=1, factor=factor, requested_shape=list(requested))
-    image = add_noise(image, first.noise, noise_rng, trace=trace)
-    image = _compress(image, first.compression, codec_rng, trace)
-
-    resize_rng, noise_rng, codec_rng = streams[5:8]
-    if streams[4].random() < second.blur_probability:
-        image = blur(image, second, 2, kernel_profile)
-    factor = _resize_scale(second, resize_rng)
-    requested = scaled_shape(target, factor)
-    image = _resize(image, *requested, resize_rng, second_stage=True, upstream=upstream)
-    record("resize", image, stage=2, factor=factor, requested_shape=list(requested))
-    image = add_noise(image, second.noise, noise_rng, trace=trace)
+        operations = ["resize", "noise"]
+        if not upstream or index == 1:
+            operations.append("compression")
+        if index == 1 or blur_rng.random() < second.blur_probability:
+            operations.insert(0, "blur")
+        if order_rng.random() < stage.random_order_probability:
+            order_rng.shuffle(operations)
+        for operation in operations:
+            if operation == "blur":
+                is_sinc = blur_rng.random() < stage.sinc_probability
+                kernel = (
+                    _sinc_kernel(blur_rng, stage=True, profile=profile)
+                    if is_sinc
+                    else mixed_blur_kernel(blur_rng, stage.blur, profile=profile)
+                )
+                record("stage_sinc" if is_sinc else "blur", image, stage=index, kernel=kernel.tolist())
+                image = _filter(image, kernel)
+            elif operation == "resize":
+                image = _resize(image, *requested, resize_rng, upstream=upstream)
+                record("resize", image, stage=index, factor=factor, requested_shape=list(requested))
+            else:
+                start = len(trace) if trace is not None else 0
+                image = (
+                    add_noise(image, stage.noise, noise_rng, trace=trace)
+                    if operation == "noise"
+                    else _compress(image, stage.compression, codec_rng, trace, upstream=upstream)
+                )
+                if trace is not None:
+                    trace[start]["stage"] = index
 
     sinc_rng = streams[8]
     final_sinc_probability = 0.8 if upstream else settings.final_sinc_probability
-    final_kernel = (
-        _sinc_kernel(sinc_rng, profile=kernel_profile) if sinc_rng.random() < final_sinc_probability else None
-    )
+    final_kernel = _sinc_kernel(sinc_rng, profile=profile) if sinc_rng.random() < final_sinc_probability else None
 
     def delivery(value: Pixels) -> Pixels:
         value = _resize(value, *target, streams[9], upstream=upstream)
@@ -591,11 +615,14 @@ def degrade_pair(
             value = _filter(value, final_kernel)
         return value
 
-    if streams[10].random() < 0.5:
-        image = delivery(image)
-        image = _compress(image, second.compression, codec_rng, trace)
+    if upstream:
+        if streams[10].random() < 0.5:
+            image = delivery(image)
+            image = _compress(image, second.compression, streams[7], trace, upstream=True)
+        else:
+            image = _compress(image, second.compression, streams[7], trace, upstream=True)
+            image = delivery(image)
     else:
-        image = _compress(image, second.compression, codec_rng, trace)
         image = delivery(image)
     record("native_lq", image)
 
@@ -614,9 +641,9 @@ def degrade_pair(
                 case 3:
                     value = image_ops.adjust_hue(value, float(rng.uniform(*settings.hue)))
     image = value.permute(1, 2, 0).contiguous().numpy()
-    alignment_mode = str(streams[11].choice(_RESIZE_MODES))
-    image = _resize(image, height, width, streams[11], mode=alignment_mode, upstream=upstream)
-    record("alignment", image, mode=alignment_mode)
+    mode = str(streams[11].choice(_LEGACY_ALIGNMENT_MODES if upstream else _RESIZE_MODES))
+    image = _resize(image, height, width, streams[11], mode=mode, upstream=upstream)
+    record("alignment", image, mode=mode)
     value = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1)
     value = (value * 255).round().clamp(0, 255) / 255
     record("quantize", value.permute(1, 2, 0).numpy())

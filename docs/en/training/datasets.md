@@ -170,13 +170,14 @@ The switch itself does not change resume identity, allowing unchanged data to re
 
 ### Synthetic super-resolution degradation
 
-The default degradation uses [OMGSR](https://github.com/wuer5/OMGSR/tree/main/dataset)'s two-stage Real-ESRGAN parameters and operator order. Every resize first computes integer output dimensions and interpolates with `size` and `align_corners=false`, preventing a floating-scale phase offset. Downscaling resize, noise and compression choices add nearest, ISO and WebP respectively.
+The default uses Trainer's two-stage degradation. After shared cropping/flipping, original HQ remains the supervision target:
 
-1. Crop/paired flip, then use original HQ for both the degradation source and supervised GT.
-2. Blur/sinc → resize → one of Gaussian/Poisson/ISO → one of JPEG/WebP.
-3. Optional second blur/sinc → resize → one of Gaussian/Poisson/ISO.
-4. Equal-probability native [resize+sinc] → compression or compression → [resize+sinc].
-5. Resize to HQ with a random area/bilinear/bicubic mode, then clip and quantize to 8-bit. Nearest participates only in downscaling, never upscaling or same-size resize.
+1. Stage one contains blur/sinc, resizing, Gaussian/Poisson/ISO noise and mixed compression; shuffle the whole stage with 80% probability.
+2. Stage two contains optional blur/sinc, resizing, noise and mixed compression; shuffle the whole stage with 90% probability.
+3. Resize to the native LQ grid and apply optional sinc. Each stage compresses once, giving two compression passes in total.
+4. Resize to HQ, then clip and quantize to 8-bit.
+
+Every resize chooses area, bilinear, bicubic or nearest equally, using actual integer dimensions to define pixel coordinates. Bilinear/bicubic use `align_corners=false`; area integrates exact pixel overlap; nearest samples pixel centers and averages exact ties to avoid directional shifts. Stage two computes `int(H / scale * factor)` and `int(W / scale * factor)` directly, avoiding double rounding.
 
 
 Set `upstream_rotation = true` under a synthetic group's `degradation` table to select the merged AdaBridge-SR / DNF-SR / OMGSR recipe. It uses 4× at 512×512 and 8× otherwise. Resizing aligns to actual integer-grid pixel centers, with exact pixel overlap for area interpolation. The recipe replaces the legacy `scale`, per-stage, and color settings for that group. Changing the recipe changes the training distribution and resume identity.
@@ -187,26 +188,17 @@ Add `[dataset.groups.<group>.degradation.extreme]` to opt into a BSRGAN-inspired
 [dataset.groups.synthetic.degradation]
 enabled = true
 scale = 4.0
-
-[dataset.groups.synthetic.degradation.first.compression]
-jpeg_probability = 0.5
-jpeg_quality = [60.0, 95.0]
-webp_quality = [60.0, 95.0]
-
-[dataset.groups.synthetic.degradation.second.compression]
-jpeg_quality = [60.0, 100.0]
-webp_quality = [60.0, 100.0]
 ```
 
-The two resize ranges are [0.3,1.5] / [0.8,1.2], with up/down/keep probabilities [0.2,0.7,0.1] / [0.3,0.4,0.3]. Stage two may undershoot native LQ: at 1024, 4x and 0.8 it reaches 204 before returning to native 256. `scale` defaults to fixed 4x; a fixed value within 1..16 or a continuous deterministic per-sample range such as `[4.0,8.0]` remains supported. Every interpolation uses an explicit integer size rather than floating `scale_factor`, so undershoot does not introduce a slight phase offset.
+Stage resize ranges are [0.5,1.3]/[0.8,1.1], with up/down/keep probabilities [0.15,0.75,0.10]/[0.25,0.45,0.30]; downsampling factors are bounded below by 1/scale. `scale` defaults to 4x and accepts a fixed value in 1..16 or a deterministic continuous per-sample range such as `[4.0,8.0]`.
 
-Kernel geometry is fixed to OMGSR-F-1024: odd support is sampled from 11..41 and zero-padded to 41. Sigma, noise amplitude and compression quality do not scale with the execution grid. Tiny LQ grids use repeated reflection when Torch reflection padding cannot fit.
+Gaussian/Poisson/ISO probabilities are [0.30,0.20,0.50]/[0.25,0.15,0.60]; gray noise probability is 25% in both stages. Gaussian sigma is [1,10]/[1,8], and Poisson amplitude is [0.05,1.2]/[0.05,1]. ISO shot ranges are [0.0008,0.015]/[0.001,0.02], read ranges [0.0001,0.006]/[0.0002,0.008], and red/blue gains [0.92,1.15]/[0.9,1.2]. `gaussian_probability` and `iso_probability` are absolute probabilities; the remainder selects Poisson.
 
-Each stage selects Gaussian, Poisson or ISO with equal probability and uses 40% gray noise. Gaussian sigma is [1,15]/[1,12] and Poisson amplitude is [0.05,2]/[0.05,1]. First/second-stage ISO uses shot ranges [0.0008,0.015]/[0.001,0.02], read ranges [0.0001,0.006]/[0.0002,0.008], and red/blue gain ranges [0.92,1.15]/[0.9,1.2]. Addition clips without immediate rounding; only the Poisson sampling signal is quantized before counting unique levels.
+JPEG/WebP/JPEG2000 probabilities are [0.65,0.25,0.10]/[0.60,0.30,0.10]. Encoder ranges are JPEG [45,98]/[40,100], WebP [50,95]/[45,95], and JPEG2000 [65,90]/[60,95]. JPEG2000 values are OpenCV COMPRESSION_X1000 parameters, not JPEG quality scores. Axes smaller than 32 pixels receive reflection padding before encoding and are cropped back afterward. All three codecs preserve RGB channel semantics.
 
-Mixed blur uses six probabilities [0.45,0.25,0.12,0.03,0.12,0.03], base support 11..41 and sigma [0.2,3]/[0.2,1.5]. Second blur runs 50%; conditional sinc replacement is 10% per stage, final sinc 80%. Stage cutoff is π/3..π for base support <25 and π/5..π otherwise; final cutoff π/3..π. No taper.
+512×512 crops use odd kernels 7..21; other shapes use 11..41, padded to maximum support. Six mixed-blur probabilities are [0.50,0.25,0.10,0.05,0.07,0.03], with sigma [0.2,2.2]/[0.2,1.0]. Second blur runs 35%; conditional sinc replacement is 15% per stage, final sinc 70%.
 
-Each compression independently selects float DiffJPEG or OpenCV WebP with equal probability; both use quality [60,95]/[60,100). Training and calibration share `degrade_pair`, returning aligned LQ and the original supervision GT; `degrade_image` is for diagnostics. Trace records actual grids, kernels, noise and codecs. Recalibrate after changing degradation parameters.
+Training and calibration share `degrade_pair`, returning aligned LQ and unchanged HQ. Recalibrate after changing the recipe; different degradation policies cannot resume as an exact continuation.
 
 
 ## Editing, references, masks and layers

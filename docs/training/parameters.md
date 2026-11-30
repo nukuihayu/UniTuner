@@ -429,14 +429,14 @@ Diffusers 使用 `transformer.<官方投影路径>.lora_A.weight/lora_B.weight`�
 
 ## `DegradationConfig`
 
-在此配置 OMGSR-F-1024 合成退化。完整配方见[数据集指南](datasets.md)。
+在此配置 Trainer 合成退化。完整配方见[数据集指南](datasets.md)。
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
 | `enabled` | `false` | Enable synthetic degradation / 启用合成退化 |
 | `scale` | `4.0` | 固定 1～16，或 `[min,max]` 按样本连续采样；整数目标网格避免相位偏移 / Fixed 1..16 or continuous per-sample `[min,max]` |
 | `first / second` | `subtable` | StageConfig / SecondStageConfig |
-| `final_sinc_probability` | `0.8` | Final sinc on native LQ, before alignment / 对齐放大前的 LQ sinc |
+| `final_sinc_probability` | `0.7` | Final sinc on native LQ, before alignment / 对齐放大前的 LQ sinc |
 | `gray_probability / color_jitter_probability` | `0 / 0` | Optional output augmentation / 输出增强 |
 | `brightness / contrast / saturation / hue` | `[0.5,1.5] / [0.5,1.5] / [0,1.5] / [-0.1,0.1]` | Ranges for enabled color jitter / 已启用颜色增强的范围 |
 
@@ -445,59 +445,65 @@ Diffusers 使用 `transformer.<官方投影路径>.lora_A.weight/lora_B.weight`�
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
 | `blur / noise / compression` | `subtable` | BlurConfig / NoiseConfig / CompressionConfig |
-| `sinc_probability` | `0.1` | Conditional sinc replacement probability / sinc 替换概率 |
-| `resize_probabilities / resize_range` | `[0.2,0.7,0.1] / [0.3,1.5]` | OMGSR 升降保持；按实际整数 size 插值 |
+| `sinc_probability` | `0.15` | Conditional sinc replacement probability / sinc 替换概率 |
+| `resize_probabilities / resize_range` | `[0.15,0.75,0.10] / [0.5,1.3]` | Trainer 升降保持；按实际整数 size 插值 |
+| `random_order_probability` | `0.8` | Shuffle the entire stage / 打乱整个阶段 |
 
 ## `SecondStageConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
 | `blur / noise / compression` | `subtable` | SecondBlurConfig / SecondNoiseConfig / SecondCompressionConfig |
-| `blur_probability / sinc_probability` | `0.5 / 0.1` | No scale-dependent probability attenuation / 不随倍率衰减概率 |
-| `resize_probabilities / resize_range` | `[0.3,0.4,0.3] / [0.8,1.2]` | 相对原生 LQ；允许低于原生 LQ 后再放大 |
+| `blur_probability / sinc_probability` | `0.35 / 0.15` | No scale-dependent probability attenuation / 不随倍率衰减概率 |
+| `resize_probabilities / resize_range` | `[0.25,0.45,0.30] / [0.8,1.1]` | 相对原生 LQ；允许低于原生 LQ 后再放大 |
+| `random_order_probability` | `0.9` | Shuffle the entire stage / 打乱整个阶段 |
 
 ## `BlurConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `sigma` | `[0.2,3.0]` | Uniform OMGSR pixel sigma / OMGSR 像素 sigma |
-| `probabilities` | `[0.45,0.25,0.12,0.03,0.12,0.03]` | Isotropic/anisotropic Gaussian, generalized, plateau / 各向同性与异性六类 |
+| `sigma` | `[0.2,2.2]` | Uniform Trainer pixel sigma / Trainer 像素 sigma |
+| `probabilities` | `[0.50,0.25,0.10,0.05,0.07,0.03]` | Isotropic/anisotropic Gaussian, generalized, plateau / 各向同性与异性六类 |
 | `generalized_beta / plateau_beta` | `[0.5,4] / [1,2]` | Official beta distributions / 官方 beta 分布 |
 
 ## `SecondBlurConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `sigma` | `[0.2,1.5]` | All other settings inherited from BlurConfig / 其余继承 |
+| `sigma` | `[0.2,1.0]` | All other settings inherited from BlurConfig / 其余继承 |
 
 ## `NoiseConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `gaussian_probability / iso_probability` | `1/3 / 1/3` | Gaussian 与 ISO 的绝对概率；剩余概率为 Poisson |
-| `gaussian_sigma / poisson_scale` | `[1,15] / [0.05,2]` | OMGSR standard deviation (8-bit units) / Poisson amplitude / OMGSR 幅度 |
+| `gaussian_probability / iso_probability` | `0.30 / 0.50` | Gaussian 与 ISO 的绝对概率；剩余概率为 Poisson |
+| `gaussian_sigma / poisson_scale` | `[1,10] / [0.05,1.2]` | Trainer standard deviation (8-bit units) / Poisson amplitude / Trainer 幅度 |
 | `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.0008,0.015] / [0.0001,0.006] / [0.92,1.15]` | Trainer 强度的 FP32 信号相关相机 ISO 噪声 |
-| `gray_probability` | `0.4` | 三种噪声的灰度概率 |
+| `gray_probability` | `0.25` | 三种噪声的灰度概率 |
 
 ## `SecondNoiseConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `gaussian_sigma / poisson_scale` | `[1,12] / [0.05,1]` | Other fields inherited / 其余继承 |
+| `gaussian_probability / iso_probability` | `0.25 / 0.60` | Gaussian / ISO; remainder Poisson / 余量为 Poisson |
+| `gaussian_sigma / poisson_scale` | `[1,8] / [0.05,1]` | Other fields inherited / 其余继承 |
 | `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.001,0.02] / [0.0002,0.008] / [0.9,1.2]` | Trainer 第二阶段 ISO 强度 |
 
 ## `CompressionConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `jpeg_probability` | `0.5` | DiffJPEG 与 WebP 等概率选择 |
-| `jpeg_quality / webp_quality` | `[60,95] / [60,95]` | 第一阶段质量区间 |
+| `codec_probabilities` | `[0.65,0.25,0.10]` | JPEG / WebP / JPEG2000 |
+| `jpeg_quality / webp_quality` | `[45,98] / [50,95]` | OpenCV encoder quality / 编码质量 |
+| `jpeg2000_quality` | `[65,90]` | OpenCV COMPRESSION_X1000 |
 
 ## `SecondCompressionConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `jpeg_quality / webp_quality` | `[60,100] / [60,100]` | 第二阶段质量区间，上界不取到 |
+| `codec_probabilities` | `[0.60,0.30,0.10]` | JPEG / WebP / JPEG2000 |
+| `jpeg_quality / webp_quality` | `[40,100] / [45,95]` | Second-stage encoder quality / 第二阶段编码质量 |
+| `jpeg2000_quality` | `[60,95]` | OpenCV COMPRESSION_X1000 |
 
 ## `restore` 独立命令
 

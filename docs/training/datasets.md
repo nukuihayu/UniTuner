@@ -170,13 +170,14 @@ skip_dataset_validation = true
 
 ### 合成超分退化
 
-默认退化采用 [OMGSR](https://github.com/wuer5/OMGSR/tree/main/dataset) 的两阶段 Real-ESRGAN 参数与算子顺序。所有缩放先计算实际整数尺寸，再使用 `size` 和 `align_corners=false` 插值，避免浮点倍率取整在连续缩放中积累轻微相位偏移；缩小时的 resize、噪声和压缩候选分别扩展了 nearest、ISO 和 WebP。
+默认采用 Trainer 的两阶段退化。共享裁剪／水平翻转后，原始 HQ 始终作为监督目标：
 
-1. 裁剪/配对水平翻转后，使用原始 HQ 作为退化源和监督 GT。
-2. 第一阶段 blur/sinc → resize → Gaussian/Poisson/ISO 三选一 → JPEG/WebP 二选一。
-3. 第二阶段可选 blur/sinc → resize → Gaussian/Poisson/ISO 三选一。
-4. 等概率选择原生 LQ [resize+sinc] → 压缩或压缩 → [resize+sinc]。
-5. 使用 area/bilinear/bicubic 随机模式回 HQ，最后裁剪和 8-bit 量化；nearest 仅参与缩小，不用于放大或同尺寸 resize。
+1. 第一阶段包含 blur/sinc、resize、Gaussian／Poisson／ISO 噪声和混合压缩，80% 概率打乱整个阶段。
+2. 第二阶段包含可选 blur/sinc、resize、噪声和混合压缩，90% 概率打乱整个阶段。
+3. resize 到原生 LQ 网格，再应用可选 sinc。仅保留两阶段内的压缩，全流程共压缩两次。
+4. 回到 HQ 尺寸，再 clip 和 8-bit 量化。
+
+每次 resize 等概率选择 area、bilinear、bicubic 或 nearest，统一按实际整数尺寸定义像素坐标。bilinear/bicubic 使用 `align_corners=false`；area 按实际像素覆盖面积加权；nearest 按像素中心选点，正好等距时取两侧平均，避免方向性偏移。第二阶段直接计算 `int(H / scale * factor)` 和 `int(W / scale * factor)`，避免重复取整。
 
 
 在合成组的 `degradation` 表中设置 `upstream_rotation = true` 后，默认使用合并的 AdaBridge-SR / DNF-SR / OMGSR 配方。在 512×512 使用 4×，其他尺寸使用 8×。所有缩放按实际整数输出网格的像素中心对齐，面积插值使用精确像素覆盖。该配方替代组原有的 `scale`、分阶段与颜色参数。切换会改变训练分布与续训身份。
@@ -187,26 +188,17 @@ skip_dataset_validation = true
 [dataset.groups.synthetic.degradation]
 enabled = true
 scale = 4.0
-
-[dataset.groups.synthetic.degradation.first.compression]
-jpeg_probability = 0.5
-jpeg_quality = [60.0, 95.0]
-webp_quality = [60.0, 95.0]
-
-[dataset.groups.synthetic.degradation.second.compression]
-jpeg_quality = [60.0, 100.0]
-webp_quality = [60.0, 100.0]
 ```
 
-两阶段 resize 范围为 [0.3,1.5] / [0.8,1.2]，上采样／下采样／保持概率为 [0.2,0.7,0.1] / [0.3,0.4,0.3]。第二阶段允许低于原生 LQ：1024、4x、0.8 时先到 204，再回到原生 256。`scale` 默认固定 4x，仍可填写 1～16 的固定倍率，或用 `[4.0,8.0]` 按样本连续、确定性采样。所有插值均使用明确的整数尺寸，不使用浮点 `scale_factor`，因此 undershoot 不会引入轻微相位偏移。
+两阶段 resize 范围为 [0.5,1.3] / [0.8,1.1]，上采样／下采样／保持概率为 [0.15,0.75,0.10] / [0.25,0.45,0.30]；下采样因子不低于 1/scale。`scale` 默认 4x，支持 1～16 的固定倍率或 `[4.0,8.0]` 连续按样本确定性采样。
 
-核尺寸固定使用 OMGSR-F-1024 参数：从 11～41 奇数支撑采样并补零到 41。sigma、噪声幅度和压缩质量不随执行网格缩放。极小 LQ 网格无法使用 Torch reflect 时采用重复反射。
+两阶段 Gaussian／Poisson／ISO 概率为 [0.30,0.20,0.50] / [0.25,0.15,0.60]，灰噪声概率均为 25%。Gaussian sigma 为 [1,10]/[1,8]，Poisson scale 为 [0.05,1.2]/[0.05,1]。ISO shot 为 [0.0008,0.015]/[0.001,0.02]，read 为 [0.0001,0.006]/[0.0002,0.008]，红蓝增益为 [0.92,1.15]/[0.9,1.2]。`gaussian_probability` 和 `iso_probability` 为绝对概率，剩余概率为 Poisson。
 
-每阶段在 Gaussian、Poisson、ISO 中等概率选择一种，灰噪声概率 40%。Gaussian sigma 为 [1,15]/[1,12]，Poisson scale 为 [0.05,2]/[0.05,1]；ISO 第一/二阶段的 shot 为 [0.0008,0.015]/[0.001,0.02]，read 为 [0.0001,0.006]/[0.0002,0.008]，红蓝增益为 [0.92,1.15]/[0.9,1.2]。加噪后 clip、不立即量化；仅 Poisson 采样信号预先量化并统计唯一值数。
+第一／二阶段 JPEG、WebP、JPEG2000 概率为 [0.65,0.25,0.10]/[0.60,0.30,0.10]。质量区间分别为 JPEG [45,98]/[40,100]、WebP [50,95]/[45,95]、JPEG2000 [65,90]/[60,95]。JPEG2000 数值直接传给 OpenCV 的 COMPRESSION_X1000，并非 JPEG 质量分数；不足 32 像素的轴先反射补边，编码后裁回原尺寸。三个编码器均保持 RGB 通道语义。
 
-混合 blur 六类概率 [0.45,0.25,0.12,0.03,0.12,0.03]，基础支撑 11～41、sigma [0.2,3]/[0.2,1.5]。第二阶段 blur 50%，每个阶段有 10% 替换 sinc，final sinc 80%。阶段 cutoff 为 π/3～π（基础核<25）或 π/5～π，final 为 π/3～π，不加窗。
+512×512 裁剪使用 7～21 奇数核，其余尺寸使用 11～41 奇数核，并补零到最大支撑。六类 blur 概率为 [0.50,0.25,0.10,0.05,0.07,0.03]，sigma 为 [0.2,2.2]/[0.2,1.0]。第二阶段 blur 概率 35%，每阶段条件 sinc 替换 15%，final sinc 70%。
 
-每次压缩等概率选择浮点 DiffJPEG 或 OpenCV WebP，两个 codec 的 quality 均为 [60,95]/[60,100)。训练/标定共享 `degrade_pair` 返回对齐 LQ 和原始监督 GT；`degrade_image` 仅用于诊断。trace 记录实际网格、核、噪声和 codec。修改退化分布后需要重新标定。
+训练和标定共享 `degrade_pair`，返回对齐 LQ 和未修改的 HQ。更换配方后需重新标定；不同退化策略的检查点不能作为完全一致的断点续训。
 
 
 ## 编辑、参考图、掩码和图层

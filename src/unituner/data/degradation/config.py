@@ -1,4 +1,4 @@
-"""Strict immutable OMGSR-F-1024 degradation parameters."""
+"""Strict immutable Trainer two-stage degradation parameters."""
 
 from typing import Annotated, Literal, Self
 
@@ -30,7 +30,7 @@ type Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
 class DistributionConfig(BaseModel, frozen=True):
-    """Reject NaN, infinity and parameters outside the OMGSR schema."""
+    """Reject NaN, infinity and parameters outside the degradation schema."""
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid", allow_inf_nan=False)
 
@@ -38,13 +38,13 @@ class DistributionConfig(BaseModel, frozen=True):
 class BlurConfig(DistributionConfig, frozen=True):
     """OMGSR mixed Gaussian/generalized-Gaussian/plateau kernels."""
 
-    sigma: Range = (0.2, 3.0)
+    sigma: Range = (0.2, 2.2)
     probabilities: Annotated[tuple[float, float, float, float, float, float], AfterValidator(_probabilities)] = (
-        0.45,
+        0.50,
         0.25,
-        0.12,
-        0.03,
-        0.12,
+        0.10,
+        0.05,
+        0.07,
         0.03,
     )
     generalized_beta: Range = (0.5, 4.0)
@@ -62,14 +62,14 @@ class BlurConfig(DistributionConfig, frozen=True):
 class NoiseConfig(DistributionConfig, frozen=True):
     """Exactly one Gaussian, Poisson or camera-ISO draw per stage."""
 
-    gaussian_probability: Probability = 1 / 3
-    iso_probability: Probability = 1 / 3
-    gaussian_sigma: Range = (1.0, 15.0)
-    poisson_scale: Range = (0.05, 2.0)
+    gaussian_probability: Probability = 0.30
+    iso_probability: Probability = 0.50
+    gaussian_sigma: Range = (1.0, 10.0)
+    poisson_scale: Range = (0.05, 1.2)
     iso_shot_noise: Range = (0.0008, 0.015)
     iso_read_noise: Range = (0.0001, 0.006)
     iso_color_gain: Range = (0.92, 1.15)
-    gray_probability: Probability = 0.4
+    gray_probability: Probability = 0.25
 
     @model_validator(mode="after")
     def validate_noise_probabilities(self) -> Self:
@@ -79,27 +79,30 @@ class NoiseConfig(DistributionConfig, frozen=True):
 
 
 class CompressionConfig(DistributionConfig, frozen=True):
-    """Random DiffJPEG or WebP compression parameters."""
+    """Probabilities and encoder parameters for JPEG, WebP and JPEG2000."""
 
-    jpeg_probability: Probability = 0.5
-    jpeg_quality: Range = (60.0, 95.0)
-    webp_quality: Range = (60.0, 95.0)
+    codec_probabilities: Probabilities = (0.65, 0.25, 0.10)
+    jpeg_quality: Range = (45.0, 98.0)
+    webp_quality: Range = (50.0, 95.0)
+    jpeg2000_quality: Range = (65.0, 90.0)
 
     @model_validator(mode="after")
     def validate_quality(self) -> Self:
-        ranges = (self.jpeg_quality, self.webp_quality)
-        if any(not 0 < bounds[0] < 100 or bounds[1] > 100 for bounds in ranges):
+        if any(not 0 < bounds[0] <= bounds[1] <= 100 for bounds in (self.jpeg_quality, self.webp_quality)):
             raise ValueError("Compression quality bounds must lie within (0,100]")
+        if not 0 < self.jpeg2000_quality[0] <= self.jpeg2000_quality[1] <= 1000:
+            raise ValueError("JPEG2000 compression X1000 bounds must lie within (0,1000]")
         return self
 
 
 class StageConfig(DistributionConfig, frozen=True):
-    """First OMGSR degradation stage."""
+    """First Trainer degradation stage."""
 
     blur: BlurConfig = Field(default_factory=BlurConfig)
-    sinc_probability: Probability = 0.1
-    resize_probabilities: Probabilities = (0.2, 0.7, 0.1)
-    resize_range: Range = (0.3, 1.5)
+    sinc_probability: Probability = 0.15
+    resize_probabilities: Probabilities = (0.15, 0.75, 0.10)
+    resize_range: Range = (0.5, 1.3)
+    random_order_probability: Probability = 0.8
     noise: NoiseConfig = Field(default_factory=NoiseConfig)
     compression: CompressionConfig = Field(default_factory=CompressionConfig)
 
@@ -111,7 +114,9 @@ class StageConfig(DistributionConfig, frozen=True):
 
 
 class SecondNoiseConfig(NoiseConfig, frozen=True):
-    gaussian_sigma: Range = (1.0, 12.0)
+    gaussian_probability: Probability = 0.25
+    iso_probability: Probability = 0.60
+    gaussian_sigma: Range = (1.0, 8.0)
     poisson_scale: Range = (0.05, 1.0)
     iso_shot_noise: Range = (0.001, 0.02)
     iso_read_noise: Range = (0.0002, 0.008)
@@ -119,21 +124,24 @@ class SecondNoiseConfig(NoiseConfig, frozen=True):
 
 
 class SecondCompressionConfig(CompressionConfig, frozen=True):
-    jpeg_quality: Range = (60.0, 100.0)
-    webp_quality: Range = (60.0, 100.0)
+    codec_probabilities: Probabilities = (0.60, 0.30, 0.10)
+    jpeg_quality: Range = (40.0, 100.0)
+    webp_quality: Range = (45.0, 95.0)
+    jpeg2000_quality: Range = (60.0, 95.0)
 
 
 class SecondBlurConfig(BlurConfig, frozen=True):
-    sigma: Range = (0.2, 1.5)
+    sigma: Range = (0.2, 1.0)
 
 
 class SecondStageConfig(StageConfig, frozen=True):
-    """Second OMGSR degradation stage."""
+    """Second Trainer degradation stage."""
 
     blur: SecondBlurConfig = Field(default_factory=SecondBlurConfig)
-    blur_probability: Probability = 0.5
-    resize_probabilities: Probabilities = (0.3, 0.4, 0.3)
-    resize_range: Range = (0.8, 1.2)
+    blur_probability: Probability = 0.35
+    resize_probabilities: Probabilities = (0.25, 0.45, 0.30)
+    resize_range: Range = (0.8, 1.1)
+    random_order_probability: Probability = 0.9
     noise: SecondNoiseConfig = Field(default_factory=SecondNoiseConfig)
     compression: SecondCompressionConfig = Field(default_factory=SecondCompressionConfig)
 
@@ -180,7 +188,7 @@ class ExtremeDegradationConfig(DistributionConfig, frozen=True):
 
 
 class DegradationConfig(DistributionConfig, frozen=True):
-    """OMGSR-F-1024 degradation with a fixed or continuously sampled scale."""
+    """Trainer degradation with a fixed or continuously sampled scale."""
 
     enabled: bool = False
     scale: Scale = 4.0
@@ -188,7 +196,7 @@ class DegradationConfig(DistributionConfig, frozen=True):
     extreme: ExtremeDegradationConfig | None = Field(default=None, exclude_if=lambda value: value is None)
     first: StageConfig = Field(default_factory=StageConfig)
     second: SecondStageConfig = Field(default_factory=SecondStageConfig)
-    final_sinc_probability: Probability = 0.8
+    final_sinc_probability: Probability = 0.7
     gray_probability: Probability = 0.0
     color_jitter_probability: Probability = 0.0
     brightness: Range = (0.5, 1.5)
