@@ -550,7 +550,7 @@ def degrade_pair(
             low = (low * 255).round() / 255
             return torch.from_numpy(low).permute(2, 0, 1).contiguous(), high.clone()
     rng = np.random.default_rng(seed)
-    streams = [np.random.default_rng(child) for child in np.random.SeedSequence(seed).spawn(15)]
+    streams = [np.random.default_rng(child) for child in np.random.SeedSequence(seed).spawn(16)]
     image = high.detach().permute(1, 2, 0).numpy().copy()
     height, width = image.shape[:2]
     upstream = settings.upstream_rotation
@@ -571,6 +571,7 @@ def degrade_pair(
     else:
         record("source", image, scale=scale, target=list(target))
 
+    noise_after_alignment = False
     for index, stage in enumerate((first, second), 1):
         offset = (index - 1) * 4
         blur_rng, resize_rng, noise_rng, codec_rng = streams[offset : offset + 4]
@@ -587,10 +588,14 @@ def degrade_pair(
             operations.append("compression")
         if index == 1 or blur_rng.random() < second.blur_probability:
             operations.insert(0, "blur")
-        if order_rng.random() < stage.random_order_probability:
+        shuffle = order_rng.random() < stage.random_order_probability
+        if shuffle:
             order_rng.shuffle(operations)
         if not upstream and index == 2:
-            # Encode the final noise instead of leaving raw ISO grain after compression.
+            # Some LQ inputs pick up noise after resizing to the training resolution.
+            noise_after_alignment = shuffle and streams[15].random() < 0.5
+            if noise_after_alignment:
+                operations.remove("noise")
             operations.remove("compression")
             operations.append("compression")
         for operation in operations:
@@ -665,6 +670,11 @@ def degrade_pair(
     mode = str(streams[11].choice(_LEGACY_ALIGNMENT_MODES if upstream else _RESIZE_MODES))
     image = _resize(image, height, width, streams[11], mode=mode, upstream=upstream)
     record("alignment", image, mode=mode)
+    if noise_after_alignment:
+        start = len(trace) if trace is not None else 0
+        image = add_noise(image, second.noise, streams[6], trace=trace)
+        if trace is not None:
+            trace[start]["stage"] = 2
     value = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1)
     value = (value * 255).round().clamp(0, 255) / 255
     record("quantize", value.permute(1, 2, 0).numpy())

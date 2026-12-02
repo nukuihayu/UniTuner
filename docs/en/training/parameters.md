@@ -446,7 +446,7 @@ Configure Trainer synthetic degradation here. See [datasets](datasets.md) for th
 | --- | --- | --- |
 | `blur / noise / compression` | `subtable` | BlurConfig / NoiseConfig / CompressionConfig |
 | `sinc_probability` | `0.15` | Conditional sinc replacement probability |
-| `resize_probabilities / resize_range` | `[0.15,0.75,0.10] / [0.5,1.3]` | Trainer up/down/keep using actual integer interpolation sizes |
+| `resize_probabilities / resize_range` | `[0.20,0.70,0.10] / [0.3,1.5]` | Trainer up/down/keep using actual integer interpolation sizes |
 | `random_order_probability` | `0.8` | Shuffle the entire stage / 打乱整个阶段 |
 
 ## `SecondStageConfig`
@@ -455,8 +455,8 @@ Configure Trainer synthetic degradation here. See [datasets](datasets.md) for th
 | --- | --- | --- |
 | `blur / noise / compression` | `subtable` | SecondBlurConfig / SecondNoiseConfig / SecondCompressionConfig |
 | `blur_probability / sinc_probability` | `0.35 / 0.15` | No scale-dependent probability attenuation / 不随倍率衰减概率 |
-| `resize_probabilities / resize_range` | `[0.25,0.45,0.30] / [0.8,1.1]` | Relative to native LQ; may undershoot before resizing back |
-| `random_order_probability` | `0.9` | Shuffle blur/resize/noise, then compress / 打乱模糊、缩放和加噪，最后压缩 |
+| `resize_probabilities / resize_range` | `[0.25,0.45,0.30] / [0.6,1.2]` | Relative to native LQ; may undershoot before resizing back |
+| `random_order_probability` | `0.9` | Shuffle blur/resize/noise before compression. For half of shuffled samples, defer noise until after final alignment / 压缩前打乱模糊、缩放和加噪，参与乱序的样本有一半将加噪移到最终对齐之后 |
 
 ## `BlurConfig`
 

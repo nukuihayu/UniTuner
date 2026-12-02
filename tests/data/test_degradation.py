@@ -56,9 +56,10 @@ def test_finite_deterministic_output_immutable_hq_and_local_rng(scale, shape):
 def test_default_two_stage_recipe():
     cfg = DegradationConfig()
     assert cfg.scale == 4
-    assert cfg.first.resize_probabilities == (0.15, 0.75, 0.10)
-    assert cfg.first.resize_range == (0.5, 1.3)
-    assert cfg.second.resize_range == (0.8, 1.1)
+    assert cfg.second.resize_probabilities == (0.25, 0.45, 0.30)
+    assert cfg.first.resize_probabilities == (0.20, 0.70, 0.10)
+    assert cfg.first.resize_range == (0.3, 1.5)
+    assert cfg.second.resize_range == (0.6, 1.2)
     assert (cfg.first.random_order_probability, cfg.second.random_order_probability) == (0.8, 0.9)
     assert (cfg.first.noise.gaussian_probability, cfg.first.noise.iso_probability) == (0.3, 0.5)
     assert (cfg.second.noise.gaussian_probability, cfg.second.noise.iso_probability) == (0.25, 0.6)
@@ -186,6 +187,7 @@ def test_two_stages_shuffle_and_compress_once_per_stage(shuffle):
     )
     orders = {1: set(), 2: set()}
     tails = set()
+    noise_positions = set()
     for seed in range(24):
         trace = []
         degrade_image(torch.full((3, 64, 96), 0.5), cfg, seed, trace=trace)
@@ -193,12 +195,22 @@ def test_two_stages_shuffle_and_compress_once_per_stage(shuffle):
             ops = tuple(event["op"] for event in trace if event.get("stage") == stage)
             assert sorted(ops) == ["blur", "compression", "noise", "resize"]
             if stage == 2:
+                noise = next(event for event in trace if event.get("stage") == 2 and event["op"] == "noise")
+                alignment = next(event for event in trace if event["op"] == "alignment")
+                after_alignment = trace.index(noise) > trace.index(alignment)
+                noise_positions.add(after_alignment)
+                if after_alignment:
+                    assert ops[-1] == "noise"
+                    assert noise["shape"] == [64, 96]
+                    assert trace[-2] is noise
+                    ops = ops[:-1]
                 assert ops[-1] == "compression"
             orders[stage].add(ops)
         final = [event["op"] for event in trace if event.get("stage") is None]
         tails.add(tuple(final[1:]))
         assert next(event for event in trace if event["op"] == "native_lq")["shape"] == [8, 12]
         assert sum(event["op"] == "compression" for event in trace) == 2
+    assert noise_positions == ({False, True} if shuffle else {False})
     for stage_orders in orders.values():
         if shuffle:
             assert len(stage_orders) > 1
@@ -241,11 +253,11 @@ def test_sinc_is_untapered_official_circular_filter():
 
 def test_second_stage_can_undershoot_native_lq_with_integer_phase_stable_size():
     cfg = DegradationConfig()
-    assert cfg.first.resize_range == (0.5, 1.3)
-    assert cfg.second.resize_range == (0.8, 1.1)
+    assert cfg.first.resize_range == (0.3, 1.5)
+    assert cfg.second.resize_range == (0.6, 1.2)
     draws = [_resize_scale(cfg.second, np.random.default_rng(seed)) for seed in range(1000)]
-    assert min(draws) >= 0.8 and min(draws) < 0.81
-    assert 1.09 < max(draws) <= 1.1
+    assert 0.6 <= min(draws) < 0.61
+    assert 1.19 < max(draws) <= 1.2
     undershot = False
     for seed in range(64):
         trace = []

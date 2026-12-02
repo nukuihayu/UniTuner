@@ -135,7 +135,9 @@ def index_restoration_pairs(
         finally:
             results.close()
 
-    if degradation is not None and degradation.omgsr_final_sinc:
+    if degradation is not None and not degradation.upstream_rotation and degradation.second.random_order_probability > 0:
+        revision = 9
+    elif degradation is not None and degradation.omgsr_final_sinc:
         revision = 8
     else:
         revision = 7 if degradation is not None and degradation.upstream_rotation else 3
