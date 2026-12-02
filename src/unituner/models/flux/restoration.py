@@ -1,5 +1,7 @@
 """Restore FLUX image latents with direct LQ injection and native pooled text."""
 
+from collections.abc import Callable
+
 import torch
 from torch import Tensor
 
@@ -7,7 +9,14 @@ from unituner.models.flux.conditioning import FluxTextFeatures, image_ids, pack_
 from unituner.models.flux.transformer import FluxTransformer
 
 
-def restore_latents(model: FluxTransformer, low_latents: Tensor, caption: FluxTextFeatures, *, sigma: float) -> Tensor:
+def restore_latents(
+    model: FluxTransformer,
+    low_latents: Tensor,
+    caption: FluxTextFeatures,
+    *,
+    sigma: float,
+    pre_head: Callable[[Tensor], None] | None = None,
+) -> Tensor:
     """Return FP32 low-sigma*velocity at full(sigma*1000)/1000, without noising or CFG.
 
     Latents are normalized BCHW with even H/W; T5 BLD and pooled CLIP BV
@@ -31,5 +40,6 @@ def restore_latents(model: FluxTransformer, low_latents: Tensor, caption: FluxTe
         timesteps / 1000,
         caption.pooled,
         guidance,
+        **({} if pre_head is None else {"pre_head": pre_head}),
     )
     return low_latents - sigma * unpack_latents(prediction, height, width).float()

@@ -21,6 +21,7 @@ from unituner.config.training_validation import (
 )
 from unituner.config.wan_experts import WanExpertTrainingConfig
 from unituner.models.catalog import ModelFamily
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_PROFILES
 
 
 class TrainingConfig(BaseModel):
@@ -59,12 +60,12 @@ class TrainingConfig(BaseModel):
                 "Set every restoration group to the same resolution used for calibration.",
             )
         if self.method.restoration is not None and self.method.restoration.uses_pixelhead:
-            if self.model.family != ModelFamily.Z_IMAGE:
-                raise ValueError("Restoration PixelHead requires Z-Image")
+            if self.model.family not in PIXELHEAD_PROFILES:
+                raise ValueError("Restoration PixelHead is unsupported for this family")
+            if self.method.restoration.pixelhead_profile == "legacy" and self.model.family != ModelFamily.Z_IMAGE:
+                raise ValueError("Legacy PixelHead requires Z-Image")
             if self.train.adapter is None and (self.train.include_layers or self.train.exclude_layers):
                 raise ValueError("PixelHead DiT layer selection requires a training adapter")
-            if any(w != h or w % 16 for w, h in (group.resolution for group in self.dataset.groups.values())):
-                raise ValueError("PixelHead restoration requires square resolutions divisible by 16")
         if self.method.restoration is not None and self.method.restoration.srcnet is True and not self.uses_vae_srcnet:
             raise ValueError("srcnet=true selects the Z-Image VAE branch refiner")
         if self.uses_vae_srcnet and any(

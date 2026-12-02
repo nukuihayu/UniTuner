@@ -1,5 +1,7 @@
 """Restore Krea2 image latents through direct low-quality injection at native model time."""
 
+from collections.abc import Callable
+
 import torch
 from torch import Tensor
 
@@ -8,7 +10,12 @@ from unituner.models.krea2.transformer import Krea2Transformer
 
 
 def restore_latents(
-    model: Krea2Transformer, low_latents: Tensor, caption: Krea2TextFeatures, *, sigma: float
+    model: Krea2Transformer,
+    low_latents: Tensor,
+    caption: Krea2TextFeatures,
+    *,
+    sigma: float,
+    pre_head: Callable[[Tensor], None] | None = None,
 ) -> Tensor:
     """Return FP32 low-sigma*velocity, preserving encoder/text/model gradients.
 
@@ -35,6 +42,7 @@ def restore_latents(
         timesteps / 1000,
         image_positions(values, patch=model.config.patch_size, text_count=caption.features.shape[1]),
         text_lengths=caption.lengths,
+        **({} if pre_head is None else {"pre_head": pre_head}),
     )
     velocity = unpack_latents(
         prediction, patch=model.config.patch_size, height=values.shape[-2], width=values.shape[-1]

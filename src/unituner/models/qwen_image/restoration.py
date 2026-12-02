@@ -1,5 +1,7 @@
 """Predict one restored RGB latent using Qwen Image's native velocity convention."""
 
+from collections.abc import Callable
+
 import torch
 from torch import Tensor
 
@@ -8,7 +10,14 @@ from unituner.models.qwen_image.conditioning import pack_latents, unpack_latents
 from unituner.models.qwen_image.transformer import QwenImageTransformer
 
 
-def restore_latents(model: QwenImageTransformer, low_latents: Tensor, caption: Caption, *, sigma: float) -> Tensor:
+def restore_latents(
+    model: QwenImageTransformer,
+    low_latents: Tensor,
+    caption: Caption,
+    *,
+    sigma: float,
+    pre_head: Callable[[Tensor], None] | None = None,
+) -> Tensor:
     """Return low - sigma*velocity in FP32 with direct normalized-time LQ injection.
 
     Require original Qwen Image and normalized BC1HW image latents with even
@@ -33,6 +42,7 @@ def restore_latents(model: QwenImageTransformer, low_latents: Tensor, caption: C
         timesteps,
         ((1, low_latents.shape[-2] // 2, low_latents.shape[-1] // 2),),
         text_mask=caption.mask,
+        **({} if pre_head is None else {"pre_head": pre_head}),
     )
     prediction = unpack_latents(prediction, layers=1, height=low_latents.shape[-2], width=low_latents.shape[-1])
     return low_latents.float() - sigma * prediction.float()

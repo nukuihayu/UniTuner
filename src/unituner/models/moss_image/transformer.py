@@ -1,6 +1,7 @@
 # Adapted from OpenMOSS MOSS-Image and kohya-ss/sd-scripts, Apache-2.0; see THIRD_PARTY_NOTICES.md.
 """Compute native MOSS-Image velocities without trainer, adapter or execution-policy dependencies."""
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import torch
@@ -120,6 +121,7 @@ class MossImageTransformer(nn.Module):
         skip_layers: tuple[int, ...] = (),
         references: tuple[Tensor, ...] = (),
         _reference_kv: tuple[tuple[Tensor, Tensor], ...] | None = None,
+        pre_head: Callable[[Tensor], None] | None = None,
     ) -> Tensor:
         """Return BCHW velocity with differentiable latent/context inputs and native times.
 
@@ -229,8 +231,9 @@ class MossImageTransformer(nn.Module):
                     self.feature_recorder.record(index, hidden[:, :image_length])
         hidden = self.final_norm_video(hidden[:, :image_length].to(parameter.dtype))
         hidden = hidden * (1 + head[:, 1, None]) + head[:, 0, None]
-        return (
-            self.final_linear_video(hidden.to(parameter.dtype)).transpose(1, 2).reshape(batch_size, -1, height, width)
-        )
+        features = hidden.to(parameter.dtype)
+        if pre_head is not None:
+            pre_head(features)
+        return self.final_linear_video(features).transpose(1, 2).reshape(batch_size, -1, height, width)
 
     forward = predict

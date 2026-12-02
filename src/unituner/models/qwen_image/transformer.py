@@ -2,6 +2,7 @@
 # Licensed under the Apache License, Version 2.0. See licenses/Apache-2.0.txt.
 """Compute native Qwen Image predictions with explicit ordered image grids."""
 
+from collections.abc import Callable
 from math import prod
 from typing import ClassVar
 
@@ -63,6 +64,7 @@ class QwenImageTransformer(nn.Module):
         text_mask: Tensor | None = None,
         layer_condition: Tensor | None = None,
         target_count: int | None = None,
+        pre_head: Callable[[Tensor], None] | None = None,
     ) -> Tensor:
         """Predict BNC velocity for all target/reference tokens in their supplied order.
 
@@ -158,6 +160,9 @@ class QwenImageTransformer(nn.Module):
                 self.feature_recorder.record(index, hidden[:, :visual_count])
         if self.config.zero_reference_time:
             time = time.chunk(2)[0]
-        return self.proj_out(self.norm_out(hidden, time))
+        features = self.norm_out(hidden, time)
+        if pre_head is not None:
+            pre_head(features[:, :visual_count])
+        return self.proj_out(features)
 
     forward = predict

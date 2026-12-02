@@ -19,9 +19,11 @@ from unituner.inference.restoration.vae import (
     restoration_posterior,
 )
 from unituner.logging import clear_context, set_context
+from unituner.models.catalog import ModelFamily
 from unituner.models.components.conditioning import Caption, batch_captions
 from unituner.models.components.image_encoders import load_image_vae
 from unituner.models.components.image_geometry import image_latent_geometry
+from unituner.models.components.restoration_pixelhead import build_pixelhead, restoration_features
 from unituner.models.features.loading import load_dino_convnext
 from unituner.models.flux.conditioning import FluxTextFeatures
 from unituner.models.image import model_latent_channels
@@ -29,8 +31,6 @@ from unituner.models.krea2.conditioning import Krea2TextFeatures, batch_text
 from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.z_image.loading import load_z_image_vae
 from unituner.models.z_image.pixelhead import RestorationPixelHead, VaeSRCnet
-from unituner.models.z_image.restoration import restoration_features
-from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import compute_context
 from unituner.progress import status
 from unituner.training.contracts import StepResult
@@ -105,14 +105,18 @@ class RestorationMethod:
         self.phase_cycles = options.phase_cycles
         self.phase_epsilon = options.phase_epsilon
         status(f"[train] Loading restoration VAE: {config.model.vae}")
-        if options.uses_pixelhead:
-            if not isinstance(binding.model, ZImageTransformer):
-                raise ValueError("Restoration PixelHead requires Z-Image")
+        if options.uses_pixelhead and config.model.family == ModelFamily.Z_IMAGE:
             self.vae = load_z_image_vae(Path(config.model.vae), device=device, encoder_only=True)
             self.vae.eval().requires_grad_(False)
-            self.pixelhead = RestorationPixelHead(binding.model.config.dim, binding.model.config.in_channels).to(device)
         else:
             self.vae = load_image_vae(Path(config.model.vae), family=config.model.family, device=device)
+        if options.uses_pixelhead:
+            self.pixelhead = build_pixelhead(
+                binding.model,
+                config.model.family,
+                image_latent_geometry(self.vae).spatial_factor,
+                legacy=options.pixelhead_profile == "legacy",
+            ).to(device)
         if config.uses_vae_srcnet:
             self.srcnet = VaeSRCnet().to(device)
         status("[train] Restoration VAE loaded; installing encoder adapters")
@@ -210,8 +214,6 @@ class RestorationMethod:
         if self.pixelhead is None:
             decoded = self.decode(self.restore(low_latents, captions))
             return decoded if self.srcnet is None else self.srcnet(decoded, low)
-        if not isinstance(self.binding.model, ZImageTransformer) or not isinstance(captions, Caption):
-            raise ValueError("Restoration PixelHead requires Z-Image captions and denoiser")
         features, restored = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
         return self.pixelhead(low, features, restored)
 

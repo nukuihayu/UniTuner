@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 
 from unituner.adapters.encoder import load_encoder_adapters
-from unituner.artifacts.tensors import iter_tensors
+from unituner.artifacts.tensors import TensorReader, iter_tensors
 from unituner.config.restoration_inference import RestorationInferenceConfig
 from unituner.data.media.image import save_image
 from unituner.data.media.restoration import read_restoration_image
@@ -24,6 +24,7 @@ from unituner.models.catalog import ModelFamily, image_family_spec, supports_res
 from unituner.models.components.conditioning import Caption
 from unituner.models.components.image_encoders import load_image_vae
 from unituner.models.components.image_geometry import image_latent_geometry
+from unituner.models.components.restoration_pixelhead import build_pixelhead, restoration_features
 from unituner.models.flux.conditioning import FluxTextFeatures
 from unituner.models.flux.restoration import restore_latents as restore_flux
 from unituner.models.flux.transformer import FluxTransformer
@@ -43,9 +44,8 @@ from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.qwen_image_2_1.restoration import restore_latents as restore_qwen21_latents
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import PyramidRestorationPixelHead, RestorationPixelHead, VaeSRCnet
-from unituner.models.z_image.restoration import restoration_features, restore_latents
-from unituner.models.z_image.transformer import ZImageTransformer
+from unituner.models.z_image.pixelhead import PyramidRestorationPixelHead, VaeSRCnet
+from unituner.models.z_image.restoration import restore_latents
 from unituner.precision import FLOAT_DTYPES
 
 
@@ -76,7 +76,7 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         head_path = config.pixelhead_weights if config.uses_pixelhead else None
         vae = (
             load_z_image_vae(Path(vae_path), encoder_only=True).eval().requires_grad_(False)
-            if head_path is not None
+            if head_path is not None and family == ModelFamily.Z_IMAGE
             else load_image_vae(Path(vae_path), family=config.model.family, device=torch.device("cpu"))
         )
         if isinstance(vae, QwenImageVAE) and vae.config.input_channels != 3:
@@ -87,8 +87,6 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             raise ValueError("Krea2 restoration requires shared RGB Qwen vae with latent16/factor8")
         geometry = image_latent_geometry(vae)
         pixels, (width, height) = read_restoration_image(Path(config.input), granularity=geometry.restoration_alignment)
-        if head_path is not None and (width != height or width % 16 or width != (config.resolution or width)):
-            raise ValueError("PixelHead requires an already aligned square LQ at the configured resolution")
         if config.resolution is not None and (width, height) != (config.resolution, config.resolution):
             raise ValueError("LQ dimensions do not match the configured restoration resolution")
         caption = encode_caption(config, device=selected)
@@ -119,13 +117,16 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             image_adapter(model, config.adapter),
         ):
             if head_path is not None:
-                if not isinstance(model, ZImageTransformer) or not isinstance(caption, Caption):
-                    raise ValueError("Restoration PixelHead requires Z-Image and Z-Image captions")
-                condition = Caption(
-                    caption.features.to(device=selected, dtype=low_latents.dtype),
-                    None if caption.mask is None else caption.mask.to(selected),
-                    caption.lengths,
-                )
+                if isinstance(caption, FluxTextFeatures):
+                    condition = FluxTextFeatures(caption.captions.to(selected), caption.pooled.to(selected))
+                elif isinstance(caption, Krea2TextFeatures):
+                    condition = Krea2TextFeatures(caption.features.to(selected), caption.lengths)
+                else:
+                    condition = Caption(
+                        caption.features.to(device=selected, dtype=low_latents.dtype),
+                        None if caption.mask is None else caption.mask.to(selected),
+                        caption.lengths,
+                    )
                 features, restored = restoration_features(model, low_latents.to(selected), condition, sigma=sigma)
             elif isinstance(model, FluxTransformer):
                 if not isinstance(caption, FluxTextFeatures):
@@ -166,19 +167,26 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                     if isinstance(model, QwenImageTransformer)
                     else restore_latents(model, low_latents.to(selected), condition, sigma=sigma)
                 ).cpu()
-        del model
         if head_path is not None:
+            with TensorReader(Path(head_path)) as reader:
+                metadata = reader.metadata()
+            if metadata.get("unituner.restoration.pixelhead_family", family.value) != family.value:
+                raise ValueError("PixelHead weights belong to a different model family")
             tensors = dict(iter_tensors(Path(head_path)))
             if "up_eighth.0.weight" in tensors:
+                if family != ModelFamily.Z_IMAGE:
+                    raise ValueError("Legacy pyramid PixelHead requires Z-Image")
                 head = PyramidRestorationPixelHead(features.size(1), restored.size(1))
             else:
-                head = RestorationPixelHead(
-                    features.size(1), restored.size(1), multiscale="coarse.0.weight" in tensors
-                )
+                head = build_pixelhead(model, family, geometry.spatial_factor, legacy="rgb16.weight" in tensors)
+                if "coarse.0.weight" not in tensors:
+                    head.coarse = head.coarse_up = None
+            del model
             head.load_state_dict(tensors, strict=True)
             head.to(selected).eval()
-            result = head(pixels.unsqueeze(0).to(selected), features, restored)[0].float().cpu()
+            result = head(pixels.unsqueeze(0).to(selected), features, restored)[0, :, :height, :width].float().cpu()
         else:
+            del model
             try:
                 vae.to(selected)
                 with torch.autocast(selected.type, enabled=False):

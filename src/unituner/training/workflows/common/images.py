@@ -571,7 +571,13 @@ def train(
                     pixel_head.state_dict(),
                     artifact,
                     dtype=save_dtype,
-                    metadata={**method_metadata, "unituner.restoration.head": "z-image-pixelhead-v1"},
+                    metadata={
+                        **method_metadata,
+                        "unituner.restoration.head": (
+                            "image-pixelhead-v2" if hasattr(pixel_head, "feature_up") else "z-image-pixelhead-v1"
+                        ),
+                        "unituner.restoration.pixelhead_family": config.model.family.value,
+                    },
                 )
             elif installation is not None:
                 model_artifact = weights_path(

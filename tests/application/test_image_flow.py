@@ -949,8 +949,8 @@ num_images = 1
     assert not (root / "run/weights/model.safetensors").exists()
     with TensorReader(artifact) as reader:
         assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
-        assert reader.metadata()["unituner.restoration.head"] == "z-image-pixelhead-v1"
-        assert reader.read("refiner.output.weight").count_nonzero() > 0
+        assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-v2"
+        assert reader.read("residual.weight").count_nonzero() > 0
         assert not any("lora_" in key for key in reader.keys())
     first_artifact = root / "run/weights/model-00000001.pixelhead.safetensors"
     with TensorReader(first_artifact) as first, TensorReader(artifact) as last:
@@ -960,7 +960,7 @@ num_images = 1
         with TensorReader(dit_artifact) as reader:
             assert reader.metadata()["unituner.restoration.pixelhead_joint"] == "dit-adapter"
             assert any(reader.read(key).count_nonzero() for key in reader.keys() if key.endswith("lora_up.weight"))
-            assert "refiner.output.weight" not in reader.keys()
+            assert "residual.weight" not in reader.keys()
     else:
         assert not dit_artifact.exists()
     assert len(list((root / "run/previews").glob("*.png"))) == 3
@@ -1001,7 +1001,7 @@ num_images = 1
     assert restore(config, device="cpu") == 0
     with Image.open(root / "restored.png") as result:
         assert result.size == (32, 32)
-    with pytest.raises(ValueError, match="already aligned square LQ"):
+    with pytest.raises(ValueError, match="do not match the configured restoration resolution"):
         restore(config.model_copy(update={"resolution": 64}), device="cpu")
     if adapter is not None:
         with pytest.raises(ValueError, match="matching DiT adapter from the same update"):

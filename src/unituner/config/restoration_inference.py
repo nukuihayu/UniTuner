@@ -8,6 +8,7 @@ from unituner.config.generation import GenerationAdapterConfig
 from unituner.config.model import ModelConfig
 from unituner.config.runtime import RuntimeConfig
 from unituner.models.catalog import ModelFamily
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_PROFILES
 
 
 class RestorationInferenceConfig(BaseModel):
@@ -45,8 +46,8 @@ class RestorationInferenceConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_references(self) -> Self:
-        if self.uses_pixelhead and self.model.family != ModelFamily.Z_IMAGE:
-            raise ValueError("Restoration PixelHead requires Z-Image")
+        if self.uses_pixelhead and self.model.family not in PIXELHEAD_PROFILES:
+            raise ValueError("Restoration PixelHead is unsupported for this family")
         if self.uses_pixelhead and self.pixelhead_weights is None:
             raise ValueError("decoder='pixelhead' requires trained pixelhead_weights")
         if self.vae_srcnet_weights is not None and self.model.family != ModelFamily.Z_IMAGE:

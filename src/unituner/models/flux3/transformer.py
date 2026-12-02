@@ -1,6 +1,7 @@
 # Derived from Black Forest Labs FLUX3 Image Klein, Apache-2.0.
 """Compute native three-mode FLUX3 predictions with explicit packed sample geometry."""
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import torch
@@ -75,7 +76,13 @@ class Flux3Transformer(nn.Module):
             raise TypeError("FLUX3 early mode must own an ordered block list")
         return blocks
 
-    def predict(self, packed: Flux3Packed, timesteps_ref: Tensor | None = None) -> Tensor:
+    def predict(
+        self,
+        packed: Flux3Packed,
+        timesteps_ref: Tensor | None = None,
+        *,
+        pre_head: Callable[[Tensor], None] | None = None,
+    ) -> Tensor:
         """Return sum(target lengths) x image_channels native velocity in image-mode order.
 
         Pack bounds isolate all samples in early and shared attention. Timesteps
@@ -186,6 +193,8 @@ class Flux3Transformer(nn.Module):
         images = joint.new_empty(image_shape)
         for first, last, start in placements:
             images[first:last] = joint[start : start + last - first]
-        return self.final_layer["image"](images, vectors["image"])
+        if pre_head is None:
+            return self.final_layer["image"](images, vectors["image"])
+        return self.final_layer["image"](images, vectors["image"], pre_head=pre_head)
 
     forward = predict

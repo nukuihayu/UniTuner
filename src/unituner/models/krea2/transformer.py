@@ -1,6 +1,7 @@
 # Derived from Krea2 and pinned Musubi Tuner; see THIRD_PARTY_NOTICES.md.
 """Compute Krea2 image-first single-stream velocity with native checkpoint geometry."""
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import torch
@@ -78,6 +79,7 @@ class Krea2Transformer(nn.Module):
         positions: Tensor,
         *,
         text_lengths: tuple[int, ...] | None = None,
+        pre_head: Callable[[Tensor], None] | None = None,
     ) -> Tensor:
         """Return BNC native noise-minus-data velocity from image patches and BLND text.
 
@@ -151,6 +153,8 @@ class Krea2Transformer(nn.Module):
                 values = block(values, modulation, rotary, joint_lengths)
             if self.feature_recorder is not None and self.feature_recorder.captures(index):
                 self.feature_recorder.record(index, values[:, :image_count])
-        return self.last(values, time)[:, :image_count]
+        if pre_head is None:
+            return self.last(values, time)[:, :image_count]
+        return self.last(values[:, :image_count], time, pre_head=pre_head)
 
     forward = predict

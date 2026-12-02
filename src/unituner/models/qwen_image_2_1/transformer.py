@@ -2,6 +2,7 @@
 # Apache-2.0; see THIRD_PARTY_NOTICES.md and licenses/Apache-2.0.txt.
 """Compute Qwen Image 2.1 target velocities from native interleaved conditioning."""
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import torch
@@ -147,6 +148,7 @@ class QwenImage21Transformer(nn.Module):
         text_lengths: tuple[int, ...] | None = None,
         references: tuple[Tensor, ...] = (),
         image_slots: tuple[tuple[int, ...], ...] | None = None,
+        pre_head: Callable[[Tensor], None] | None = None,
     ) -> Tensor:
         """Return target-only BNC velocities at normalized flow times in [0,1].
 
@@ -213,6 +215,9 @@ class QwenImage21Transformer(nn.Module):
                     ),
                 )
         targets = target_tokens(values, target_offsets, target.shape[1])
-        return self.proj_out(self.norm_out(targets, time_features[:-1]))
+        features = self.norm_out(targets, time_features[:-1])
+        if pre_head is not None:
+            pre_head(features)
+        return self.proj_out(features)
 
     forward = predict
