@@ -1037,7 +1037,7 @@ num_images = 1
         assert not (root / "vae-run/weights/model.pixelhead.safetensors").exists()
         assert len(decoder_calls) > 1
         with TensorReader(vae_head) as reader:
-            assert reader.metadata()["unituner.restoration.head"] == "z-image-vae-srcnet-v2"
+            assert reader.metadata()["unituner.restoration.head"] == "z-image-vae-srcnet-v3"
             assert reader.read("pre_head_projection.2.weight").count_nonzero() > 0
             vae_metadata = reader.metadata()
             assert reader.read("refiner.output.weight").count_nonzero() > 0
@@ -1065,5 +1065,5 @@ num_images = 1
             legacy_head,
             metadata={**vae_metadata, "unituner.restoration.head": "z-image-vae-srcnet-v1"},
         )
-        with pytest.raises(RuntimeError, match=r"Missing key.*pre_head_norm"):
+        with pytest.raises(ValueError, match="expected z-image-vae-srcnet-v3"):
             restore(refined.model_copy(update={"srcnet_weights": str(legacy_head)}), device="cpu")

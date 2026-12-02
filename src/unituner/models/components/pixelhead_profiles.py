@@ -2,7 +2,7 @@
 
 from unituner.models.catalog import ModelFamily
 
-VAE_SRCNET_ARCHITECTURE = "z-image-vae-srcnet-v2"
+VAE_SRCNET_ARCHITECTURE = "z-image-vae-srcnet-v3"
 PIXELHEAD_ARCHITECTURE = "image-pixelhead-dwd-v1"
 PIXELHEAD_FAMILIES = frozenset(
     (

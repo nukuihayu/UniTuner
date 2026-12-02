@@ -24,7 +24,7 @@ from unituner.models.catalog import ModelFamily, image_family_spec, supports_res
 from unituner.models.components.conditioning import Caption
 from unituner.models.components.image_encoders import load_image_vae
 from unituner.models.components.image_geometry import image_latent_geometry
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE, VAE_SRCNET_ARCHITECTURE
 from unituner.models.components.restoration_pixelhead import build_pixelhead, restoration_features
 from unituner.models.flux.conditioning import FluxTextFeatures
 from unituner.models.flux.restoration import restore_latents as restore_flux
@@ -126,8 +126,13 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         if config.vae_srcnet_weights is not None:
             if not isinstance(model, ZImageTransformer):
                 raise ValueError("VAE SRCnet requires Z-Image")
+            srcnet_path = Path(config.vae_srcnet_weights)
+            with TensorReader(srcnet_path) as reader:
+                architecture = reader.metadata().get("unituner.restoration.head", VAE_SRCNET_ARCHITECTURE)
+            if architecture != VAE_SRCNET_ARCHITECTURE:
+                raise ValueError(f"SRCnet weights use {architecture}; expected {VAE_SRCNET_ARCHITECTURE}")
             srcnet = VaeSRCnet(feature_width=model.config.dim)
-            srcnet.load_state_dict(dict(iter_tensors(Path(config.vae_srcnet_weights))), strict=True)
+            srcnet.load_state_dict(dict(iter_tensors(srcnet_path)), strict=True)
         features = None
         with (
             torch.autocast(selected.type, enabled=spec.inference_precision == "bf16", dtype=torch.bfloat16),
