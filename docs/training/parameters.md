@@ -436,7 +436,7 @@ Diffusers 使用 `transformer.<官方投影路径>.lora_A.weight/lora_B.weight`�
 | `enabled` | `false` | Enable synthetic degradation / 启用合成退化 |
 | `scale` | `4.0` | 固定 1～16，或 `[min,max]` 按样本连续采样；整数目标网格避免相位偏移 / Fixed 1..16 or continuous per-sample `[min,max]` |
 | `first / second` | `subtable` | StageConfig / SecondStageConfig |
-| `final_sinc_probability` | `0.7` | Final sinc on native LQ, before alignment / 对齐放大前的 LQ sinc |
+| `final_sinc_probability` | `0.8` | Final sinc on native LQ, before alignment / 对齐放大前的 LQ sinc |
 | `gray_probability / color_jitter_probability` | `0 / 0` | Optional output augmentation / 输出增强 |
 | `brightness / contrast / saturation / hue` | `[0.5,1.5] / [0.5,1.5] / [0,1.5] / [-0.1,0.1]` | Ranges for enabled color jitter / 已启用颜色增强的范围 |
 

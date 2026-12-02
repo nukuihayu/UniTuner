@@ -27,7 +27,7 @@ cache_directory = "/root/autodl-tmp/datasets/unituner/div2k_train/cache"
 enabled = true
 scale = 4.0
 upstream_rotation = false
-omgsr_final_sinc = true
+omgsr_final_sinc = false
 final_sinc_probability = 0.8
 
 [dataset.groups.div8k_train]
@@ -39,7 +39,7 @@ cache_directory = "/root/autodl-tmp/datasets/unituner/div8k_train/cache"
 enabled = true
 scale = 4.0
 upstream_rotation = false
-omgsr_final_sinc = true
+omgsr_final_sinc = false
 final_sinc_probability = 0.8
 
 [dataset.groups.flickr2k_train]
@@ -51,7 +51,7 @@ cache_directory = "/root/autodl-tmp/datasets/unituner/flickr2k_train/cache"
 enabled = true
 scale = 4.0
 upstream_rotation = false
-omgsr_final_sinc = true
+omgsr_final_sinc = false
 final_sinc_probability = 0.8
 
 [method]

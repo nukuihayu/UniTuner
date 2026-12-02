@@ -195,7 +195,7 @@ class DegradationConfig(DistributionConfig, frozen=True):
     extreme: ExtremeDegradationConfig | None = Field(default=None, exclude_if=lambda value: value is None)
     first: StageConfig = Field(default_factory=StageConfig)
     second: SecondStageConfig = Field(default_factory=SecondStageConfig)
-    final_sinc_probability: Probability = 0.7
+    final_sinc_probability: Probability = 0.8
     omgsr_final_sinc: bool = Field(
         default=False,
         exclude_if=lambda value: not value,

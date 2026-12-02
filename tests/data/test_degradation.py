@@ -65,7 +65,8 @@ def test_default_two_stage_recipe():
     assert (cfg.second.noise.gaussian_probability, cfg.second.noise.iso_probability) == (0.25, 0.6)
     assert cfg.first.compression.codec_probabilities == (0.75, 0.25)
     assert cfg.second.compression.codec_probabilities == (0.70, 0.30)
-    assert cfg.final_sinc_probability == 0.7
+    assert cfg.final_sinc_probability == 0.8
+    assert cfg.omgsr_final_sinc is False
     assert _kernel_profile(512) == (tuple(range(7, 22, 2)), 21, 13)
     assert _kernel_profile() == (tuple(range(11, 42, 2)), 41, 25)
 
