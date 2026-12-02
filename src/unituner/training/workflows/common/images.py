@@ -573,9 +573,7 @@ def train(
                     dtype=save_dtype,
                     metadata={
                         **method_metadata,
-                        "unituner.restoration.head": (
-                            "image-pixelhead-v2" if hasattr(pixel_head, "feature_up") else "z-image-pixelhead-v1"
-                        ),
+                        "unituner.restoration.head": "image-pixelhead-v2",
                         "unituner.restoration.pixelhead_family": config.model.family.value,
                     },
                 )

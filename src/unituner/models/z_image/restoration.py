@@ -32,14 +32,3 @@ def restore_latents(
     if prediction.shape != low_latents.shape:
         raise ValueError("Restoration prediction must match the input latent shape")
     return low_latents.float() + sigma * prediction.float()
-
-
-def restoration_features(
-    model: ZImageTransformer, low_latents: Tensor, caption: Caption, *, sigma: float
-) -> tuple[Tensor, Tensor]:
-    """Return image-only pre-head BCHW features and native restored latents in one pass."""
-    captured: list[Tensor] = []
-    restored = restore_latents(model, low_latents, caption, sigma=sigma, pre_head=captured.append)
-    (features,) = captured
-    batch, _, height, width = restored.shape
-    return features.transpose(1, 2).reshape(batch, -1, height // 2, width // 2), restored

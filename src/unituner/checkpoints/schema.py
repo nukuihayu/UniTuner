@@ -83,13 +83,11 @@ def build_resume_identity(
         restoration = values["method"]["restoration"]
         restoration.pop("decoder", None)
         restoration.pop("srcnet", None)
-        pixelhead_profile = restoration.pop("pixelhead_profile")
         if config.uses_vae_srcnet:
             restoration["vae_srcnet"] = "z-image-vae-srcnet-v1"
         if config.method.restoration is not None and config.method.restoration.uses_pixelhead:
             restoration["pixelhead"] = True
-            if pixelhead_profile == "auto":
-                restoration["pixelhead_architecture"] = "image-pixelhead-v2"
+            restoration["pixelhead_architecture"] = "image-pixelhead-v2"
         else:
             restoration.pop("pixelhead", None)
         if values["method"]["restoration"]["calibration_sampling"] == "random":

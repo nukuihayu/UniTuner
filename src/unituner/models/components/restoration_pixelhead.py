@@ -34,12 +34,10 @@ def latent_patch(model: ImageModel) -> int:
     return 2 if isinstance(model, ZImageTransformer | FluxTransformer | QwenImageTransformer) else 1
 
 
-def build_pixelhead(
-    model: ImageModel, family: ModelFamily, spatial_factor: int, *, legacy: bool = False
-) -> RestorationPixelHead:
+def build_pixelhead(model: ImageModel, family: ModelFamily, spatial_factor: int) -> RestorationPixelHead:
     patch = latent_patch(model)
     stride = spatial_factor * patch
-    if stride % 8 or (legacy and (family != ModelFamily.Z_IMAGE or stride != 16 or patch != 2)):
+    if stride % 8:
         raise ValueError("Unsupported PixelHead token-to-pixel geometry")
     width = (
         model.config.dim if isinstance(model, ZImageTransformer | MossImageTransformer) else model.config.hidden_size
@@ -47,7 +45,7 @@ def build_pixelhead(
     return RestorationPixelHead(
         width,
         model_latent_channels(model),
-        profile=None if legacy else PIXELHEAD_PROFILES[family],
+        profile=PIXELHEAD_PROFILES[family],
         latent_patch=patch,
         pixel_stride=stride,
     )

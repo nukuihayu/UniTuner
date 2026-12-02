@@ -37,7 +37,6 @@ class RestorationConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     pixelhead: bool = False
-    pixelhead_profile: Literal["auto", "legacy"] = "auto"
     decoder: Literal["vae", "pixelhead"] | None = None
     srcnet: bool | None = Field(
         default=None, description="Refine the Z-Image VAE output, enabled by explicit decoder=vae"

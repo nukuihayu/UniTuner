@@ -115,7 +115,6 @@ class RestorationMethod:
                 binding.model,
                 config.model.family,
                 image_latent_geometry(self.vae).spatial_factor,
-                legacy=options.pixelhead_profile == "legacy",
             ).to(device)
         if config.uses_vae_srcnet:
             self.srcnet = VaeSRCnet().to(device)

@@ -62,8 +62,6 @@ class TrainingConfig(BaseModel):
         if self.method.restoration is not None and self.method.restoration.uses_pixelhead:
             if self.model.family not in PIXELHEAD_PROFILES:
                 raise ValueError("Restoration PixelHead is unsupported for this family")
-            if self.method.restoration.pixelhead_profile == "legacy" and self.model.family != ModelFamily.Z_IMAGE:
-                raise ValueError("Legacy PixelHead requires Z-Image")
             if self.train.adapter is None and (self.train.include_layers or self.train.exclude_layers):
                 raise ValueError("PixelHead DiT layer selection requires a training adapter")
         if self.method.restoration is not None and self.method.restoration.srcnet is True and not self.uses_vae_srcnet:

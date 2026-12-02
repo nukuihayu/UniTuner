@@ -44,7 +44,7 @@ from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.qwen_image_2_1.restoration import restore_latents as restore_qwen21_latents
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import PyramidRestorationPixelHead, VaeSRCnet
+from unituner.models.z_image.pixelhead import VaeSRCnet
 from unituner.models.z_image.restoration import restore_latents
 from unituner.precision import FLOAT_DTYPES
 
@@ -172,17 +172,13 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                 metadata = reader.metadata()
             if metadata.get("unituner.restoration.pixelhead_family", family.value) != family.value:
                 raise ValueError("PixelHead weights belong to a different model family")
-            tensors = dict(iter_tensors(Path(head_path)))
-            if "up_eighth.0.weight" in tensors:
-                if family != ModelFamily.Z_IMAGE:
-                    raise ValueError("Legacy pyramid PixelHead requires Z-Image")
-                head = PyramidRestorationPixelHead(features.size(1), restored.size(1))
-            else:
-                head = build_pixelhead(model, family, geometry.spatial_factor, legacy="rgb16.weight" in tensors)
-                if "coarse.0.weight" not in tensors:
-                    head.coarse = head.coarse_up = None
+            if metadata.get("unituner.restoration.head", "image-pixelhead-v2") != "image-pixelhead-v2":
+                raise ValueError(
+                    "PixelHead requires weights trained with the current architecture (image-pixelhead-v2)"
+                )
+            head = build_pixelhead(model, family, geometry.spatial_factor)
             del model
-            head.load_state_dict(tensors, strict=True)
+            head.load_state_dict(dict(iter_tensors(Path(head_path))), strict=True)
             head.to(selected).eval()
             result = head(pixels.unsqueeze(0).to(selected), features, restored)[0, :, :height, :width].float().cpu()
         else:
