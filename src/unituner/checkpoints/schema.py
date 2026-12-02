@@ -6,7 +6,7 @@ from unituner.artifacts.hashing import canonical_sha256
 from unituner.config.optimizer import DEFAULT_ADAMW_CONFIG
 from unituner.config.training import TrainingConfig
 from unituner.models.catalog import ModelFamily
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE, VAE_SRCNET_ARCHITECTURE
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE, SRCNET_LAYOUT, VAE_SRCNET_ARCHITECTURE
 
 
 class ResumeIdentity(BaseModel):
@@ -93,9 +93,13 @@ def build_resume_identity(
         restoration = values["method"]["restoration"]
         restoration.pop("decoder", None)
         restoration.pop("srcnet", None)
+        uses_pixelhead = config.method.restoration is not None and config.method.restoration.uses_pixelhead
+        if config.uses_vae_srcnet or uses_pixelhead:
+            # The persisted resume identity records the layout independently of the TOML.
+            restoration["srcnet_profile"] = SRCNET_LAYOUT
         if config.uses_vae_srcnet:
             restoration["vae_srcnet"] = VAE_SRCNET_ARCHITECTURE
-        if config.method.restoration is not None and config.method.restoration.uses_pixelhead:
+        if uses_pixelhead:
             restoration["pixelhead"] = True
             restoration["pixelhead_architecture"] = PIXELHEAD_ARCHITECTURE
         else:

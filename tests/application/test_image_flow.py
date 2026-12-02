@@ -950,6 +950,7 @@ num_images = 1
     with TensorReader(artifact) as reader:
         assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
         assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-dwd-srcnet-v2"
+        assert reader.metadata()["unituner.restoration.srcnet_profile"] == "fullwidth"
         assert reader.read("head.weight").count_nonzero() > 0
         assert reader.read("srcnet.refiner.detail.residual.weight").count_nonzero() > 0
         assert not any("lora_" in key for key in reader.keys())
@@ -1041,6 +1042,7 @@ num_images = 1
             assert reader.metadata()["unituner.restoration.head"] == "z-image-vae-srcnet-v3"
             assert reader.read("pre_head_projection.2.weight").count_nonzero() > 0
             vae_metadata = reader.metadata()
+            assert vae_metadata["unituner.restoration.srcnet_profile"] == "fullwidth"
             assert reader.read("refiner.output.weight").count_nonzero() > 0
         vae_resumed = root / "vae-resumed"
         training.write_text(vae_training.replace((root / "vae-run").as_posix(), vae_resumed.as_posix()))
@@ -1061,10 +1063,7 @@ num_images = 1
         with Image.open(root / "restored.png") as result:
             assert result.size == (32, 32)
         legacy_head = root / "legacy.srcnet.safetensors"
-        save_tensors(
-            {name: value for name, value in iter_tensors(vae_head) if not name.startswith("pre_head_")},
-            legacy_head,
-            metadata={**vae_metadata, "unituner.restoration.head": "z-image-vae-srcnet-v1"},
-        )
-        with pytest.raises(ValueError, match="expected z-image-vae-srcnet-v3"):
+        vae_metadata.pop("unituner.restoration.srcnet_profile")
+        save_tensors({"refiner.stem.weight": torch.zeros(64, 6, 1, 1)}, legacy_head, metadata=vae_metadata)
+        with pytest.raises(ValueError, match=r"expected z-image-vae-srcnet-v3 \(fullwidth\)"):
             restore(refined.model_copy(update={"srcnet_weights": str(legacy_head)}), device="cpu")

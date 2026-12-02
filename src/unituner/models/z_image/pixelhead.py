@@ -10,39 +10,30 @@ from torch.nn import functional as F
 class NAFBlock(nn.Module):
     """Gated spatial and channel mixing with residual branches."""
 
-    def __init__(self, width: int) -> None:
+    def __init__(self, width: int, *, groups: int) -> None:
         super().__init__()
+        self.groups = groups
         self.norm = nn.LayerNorm(width)
-        self.expand = nn.Conv2d(width, 2 * width, 1)
+        self.expand = nn.Conv2d(width, 2 * width, 1, groups=groups)
         self.spatial = nn.Conv2d(2 * width, 2 * width, 3, padding=1, groups=2 * width)
         self.attention = nn.Conv2d(width, width, 1)
-        self.project = nn.Conv2d(width, width, 1)
+        self.project = nn.Conv2d(width, width, 1, groups=groups)
         self.ffn_norm = nn.LayerNorm(width)
-        self.ffn_expand = nn.Conv2d(width, 2 * width, 1)
-        self.ffn_project = nn.Conv2d(width, width, 1)
+        self.ffn_expand = nn.Conv2d(width, 2 * width, 1, groups=groups)
+        self.ffn_project = nn.Conv2d(width, width, 1, groups=groups)
         self.beta = nn.Parameter(torch.zeros(width, 1, 1))
         self.gamma = nn.Parameter(torch.zeros(width, 1, 1))
 
-    def forward(self, x: Tensor) -> Tensor:
-        left, right = self.spatial(self.expand(self.norm(x.movedim(1, -1)).movedim(-1, 1))).chunk(2, dim=1)
-        mixed = left * right
-        x = x + self.beta * self.project(mixed * self.attention(mixed.mean(dim=(2, 3), keepdim=True)))
-        left, right = self.ffn_expand(self.ffn_norm(x.movedim(1, -1)).movedim(-1, 1)).chunk(2, dim=1)
-        return x + self.gamma * self.ffn_project(left * right)
-
-
-class NarrowNAFBlock(nn.Module):
-    """Mix features through a narrow bottleneck at the current scale."""
-
-    def __init__(self, width: int) -> None:
-        super().__init__()
-        narrow = width // 8
-        self.reduce = nn.Conv2d(width, narrow, 1)
-        self.mix = NAFBlock(narrow)
-        self.expand = nn.Conv2d(narrow, width, 1)
+    def _gate(self, expanded: Tensor) -> Tensor:
+        # The doubled channels are contiguous within each convolution group.
+        left, right = expanded.unflatten(1, (self.groups, 2, -1)).unbind(dim=2)
+        return (left * right).flatten(1, 2)
 
     def forward(self, x: Tensor) -> Tensor:
-        return x + self.expand(self.mix(self.reduce(x)))
+        mixed = self._gate(self.spatial(self.expand(self.norm(x.movedim(1, -1)).movedim(-1, 1))))
+        x = x + self.beta.to(x.dtype) * self.project(mixed * self.attention(mixed.mean(dim=(2, 3), keepdim=True)))
+        mixed = self._gate(self.ffn_expand(self.ffn_norm(x.movedim(1, -1)).movedim(-1, 1)))
+        return x + self.gamma.to(x.dtype) * self.ffn_project(mixed)
 
 
 class DetailRefiner(nn.Module):
@@ -71,13 +62,24 @@ class SRCnet(nn.Module):
     def __init__(self) -> None:
         super().__init__()
         widths = (64, 128, 256, 512, 1024)
+        encoder_depths = (1, 1, 2, 3)
+        decoder_depths = (2, 2, 1)
+
+        def stage(width: int, depth: int) -> nn.Sequential:
+            groups = 32 if width == widths[0] else 16
+            return nn.Sequential(*(NAFBlock(width, groups=groups) for _ in range(depth)))
+
         pairs = tuple(pairwise(widths))
         self.stem = nn.Conv2d(6, widths[0], 1)
-        self.encoders = nn.ModuleList(NarrowNAFBlock(width) for width in widths[:-1])
+        self.encoders = nn.ModuleList(
+            stage(width, depth) for width, depth in zip(widths[:-1], encoder_depths, strict=True)
+        )
         self.down = nn.ModuleList(nn.Conv2d(4 * fine, coarse, 1, groups=8) for fine, coarse in pairs)
-        self.middle = nn.Sequential(NarrowNAFBlock(widths[-1]), NarrowNAFBlock(widths[-1]))
+        self.middle = stage(widths[-1], 4)
         self.up = nn.ModuleList(nn.Conv2d(coarse, 4 * fine, 1, groups=8) for fine, coarse in reversed(pairs))
-        self.decoders = nn.ModuleList(NarrowNAFBlock(width) for width in reversed(widths[1:-1]))
+        self.decoders = nn.ModuleList(
+            stage(width, depth) for width, depth in zip(reversed(widths[1:-1]), decoder_depths, strict=True)
+        )
         self.detail = DetailRefiner()
         self.output = nn.Conv2d(widths[0], 3, 1)
         nn.init.zeros_(self.output.weight)

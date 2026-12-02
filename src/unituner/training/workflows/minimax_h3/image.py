@@ -27,7 +27,7 @@ from unituner.execution.installation import (
 from unituner.execution.precision import resolve_training_precision
 from unituner.execution.runtime import runtime_scope
 from unituner.models.catalog import ModelFamily
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE, SRCNET_LAYOUT, SRCNET_PROFILE_KEY
 from unituner.models.minimax_h3.config.model import MiniMaxH3Config
 from unituner.models.minimax_h3.image import load_image_transformer, save_image_transformer
 from unituner.models.minimax_h3.image_cache import load_image_manifest, read_image_record, validate_image_entry
@@ -305,6 +305,7 @@ def train_minimax_h3_image(config: TrainingConfig, *, device: torch.device, resu
                         metadata={
                             **metadata,
                             "unituner.restoration.head": PIXELHEAD_ARCHITECTURE,
+                            SRCNET_PROFILE_KEY: SRCNET_LAYOUT,
                             "unituner.restoration.pixelhead_family": config.model.family.value,
                             "unituner.restoration.pixelhead_joint": "dit-adapter"
                             if adapter is not None

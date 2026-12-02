@@ -403,7 +403,14 @@ def test_image_generation_and_restoration_commands(tmp_path, monkeypatch):
 
     monkeypatch.setattr(SmallVAE, "decode", forbidden_decode)
     head = tmp_path / "head.pixelhead.safetensors"
-    save_tensors(RestorationPixelHead(_topology().hidden_size, 32).state_dict(), head)
+    save_tensors(
+        RestorationPixelHead(_topology().hidden_size, 32).state_dict(),
+        head,
+        metadata={
+            "unituner.restoration.head": "image-pixelhead-dwd-srcnet-v2",
+            "unituner.restoration.srcnet_profile": "fullwidth",
+        },
+    )
     dwd = RestorationInferenceConfig.model_validate_json(
         json.dumps({**restoration.model_dump(mode="json"), "decoder": "pixelhead", "pixelhead_weights": str(head)})
     )

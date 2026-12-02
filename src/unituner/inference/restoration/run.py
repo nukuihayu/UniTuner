@@ -24,7 +24,11 @@ from unituner.models.catalog import ModelFamily, image_family_spec, supports_res
 from unituner.models.components.conditioning import Caption
 from unituner.models.components.image_encoders import load_image_vae
 from unituner.models.components.image_geometry import image_latent_geometry
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE, VAE_SRCNET_ARCHITECTURE
+from unituner.models.components.pixelhead_profiles import (
+    PIXELHEAD_ARCHITECTURE,
+    VAE_SRCNET_ARCHITECTURE,
+    validate_srcnet_artifact,
+)
 from unituner.models.components.restoration_pixelhead import build_pixelhead, restoration_features
 from unituner.models.flux.conditioning import FluxTextFeatures
 from unituner.models.flux.restoration import restore_latents as restore_flux
@@ -78,12 +82,10 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         head_path = config.pixelhead_weights if config.uses_pixelhead else None
         if head_path is not None:
             with TensorReader(Path(head_path)) as reader:
-                metadata = reader.metadata()
-            if metadata.get("unituner.restoration.pixelhead_family", family.value) != family.value:
+                head_metadata = reader.metadata()
+            if head_metadata.get("unituner.restoration.pixelhead_family", family.value) != family.value:
                 raise ValueError("PixelHead weights belong to a different model family")
-            architecture = metadata.get("unituner.restoration.head", PIXELHEAD_ARCHITECTURE)
-            if architecture != PIXELHEAD_ARCHITECTURE:
-                raise ValueError(f"PixelHead weights use {architecture}; expected {PIXELHEAD_ARCHITECTURE}")
+            validate_srcnet_artifact(head_metadata, PIXELHEAD_ARCHITECTURE)
         vae = (
             load_z_image_vae(Path(vae_path), encoder_only=True).eval().requires_grad_(False)
             if head_path is not None and family == ModelFamily.Z_IMAGE
@@ -128,9 +130,8 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                 raise ValueError("VAE SRCnet requires Z-Image")
             srcnet_path = Path(config.vae_srcnet_weights)
             with TensorReader(srcnet_path) as reader:
-                architecture = reader.metadata().get("unituner.restoration.head", VAE_SRCNET_ARCHITECTURE)
-            if architecture != VAE_SRCNET_ARCHITECTURE:
-                raise ValueError(f"SRCnet weights use {architecture}; expected {VAE_SRCNET_ARCHITECTURE}")
+                srcnet_metadata = reader.metadata()
+            validate_srcnet_artifact(srcnet_metadata, VAE_SRCNET_ARCHITECTURE)
             srcnet = RestorationSRCnet(feature_width=model.config.dim)
             srcnet.load_state_dict(dict(iter_tensors(srcnet_path)), strict=True)
         features = None
