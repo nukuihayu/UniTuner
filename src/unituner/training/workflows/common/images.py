@@ -598,7 +598,7 @@ def train(
                     srcnet.state_dict(),
                     artifact,
                     dtype=save_dtype,
-                    metadata={**method_metadata, "unituner.restoration.head": "z-image-vae-srcnet-v1"},
+                    metadata={**method_metadata, "unituner.restoration.head": srcnet.architecture},
                 )
             publish_latest_weights(config, update)
             return artifact

@@ -4,7 +4,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from unituner.models.components.pixelhead_profiles import PixelHeadProfile
+from unituner.models.components.pixelhead_profiles import VAE_SRCNET_LEGACY, VAE_SRCNET_PRE_HEAD, PixelHeadProfile
 
 
 class NAFBlock(nn.Module):
@@ -55,26 +55,45 @@ class SRCnet(nn.Module):
         nn.init.zeros_(self.output.weight)
         nn.init.zeros_(self.output.bias)
 
-    def forward(self, base: Tensor, half: Tensor, quarter: Tensor, lq: Tensor) -> Tensor:
+    def forward(
+        self, base: Tensor, half: Tensor, quarter: Tensor, lq: Tensor, guidance: Tensor | None = None
+    ) -> Tensor:
         half_skip = self.encoder_half(self.stem(torch.cat((base, half), dim=1)))
         fused = self.fuse_quarter(torch.cat((self.down_quarter(half_skip), quarter, lq), dim=1))
         quarter_skip = self.encoder_quarter(fused)
-        x = self.middle(self.down_eighth(quarter_skip))
+        x = self.down_eighth(quarter_skip)
+        if guidance is not None:
+            x = x + guidance
+        x = self.middle(x)
         x = self.decoder_quarter(self.up_quarter(x) + quarter_skip)
         return self.output(self.decoder_half(self.up_half(x) + half_skip))
 
 
 class VaeSRCnet(nn.Module):
-    """Refine decoded RGB using the same SRCnet topology and aligned LQ pixels."""
+    """Refine decoded RGB with aligned LQ pixels and optional DiT image features."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, feature_width: int | None = None) -> None:
         super().__init__()
         self.half_projection = nn.Conv2d(12, 32, 3, padding=1)
         self.quarter_projection = nn.Conv2d(48, 64, 3, padding=1)
         self.lq_projection = nn.Conv2d(48, 64, 3, padding=1)
         self.refiner = SRCnet()
+        self.pre_head_norm = None if feature_width is None else nn.LayerNorm(feature_width)
+        self.pre_head_projection = (
+            None
+            if feature_width is None
+            else nn.Sequential(nn.Conv2d(feature_width, 96, 1), nn.PixelShuffle(2), nn.Conv2d(24, 128, 1))
+        )
+        if self.pre_head_projection is not None:
+            last = self.pre_head_projection[2]
+            nn.init.zeros_(last.weight)
+            nn.init.zeros_(last.bias)
 
-    def forward(self, decoded: Tensor, low: Tensor) -> Tensor:
+    @property
+    def architecture(self) -> str:
+        return VAE_SRCNET_LEGACY if self.pre_head_projection is None else VAE_SRCNET_PRE_HEAD
+
+    def forward(self, decoded: Tensor, low: Tensor, features: Tensor | None = None) -> Tensor:
         if decoded.shape != low.shape or any(size % 8 for size in decoded.shape[-2:]):
             raise ValueError("VAE SRCnet requires aligned decoded/LQ tensors with dimensions divisible by 8")
         dtype = self.half_projection.weight.dtype
@@ -82,7 +101,17 @@ class VaeSRCnet(nn.Module):
         half = self.half_projection(base)
         quarter = self.quarter_projection(F.pixel_unshuffle(base, 2))
         lq = self.lq_projection(F.pixel_unshuffle(low.to(dtype), 4))
-        residual = self.refiner(base, half, quarter, lq)
+        guidance = None
+        if self.pre_head_norm is not None and self.pre_head_projection is not None:
+            if features is None:
+                raise ValueError("VAE SRCnet requires DiT pre-head image features")
+            normalized = self.pre_head_norm(features.to(dtype).movedim(1, -1)).movedim(-1, 1)
+            guidance = self.pre_head_projection(normalized)
+            bottleneck_size = (decoded.shape[-2] // 8, decoded.shape[-1] // 8)
+            if guidance.shape[-2:] != bottleneck_size:
+                # Nonstandard VAE spatial factors can change the native feature grid.
+                guidance = F.interpolate(guidance, size=bottleneck_size, mode="bilinear", align_corners=False)
+        residual = self.refiner(base, half, quarter, lq, guidance)
         return decoded + F.pixel_shuffle(residual, 2).to(decoded.dtype)
 
 

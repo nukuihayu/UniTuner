@@ -15,6 +15,10 @@ class PixelHeadProfile:
     fine_blocks: int = 1
 
 
+VAE_SRCNET_LEGACY = "z-image-vae-srcnet-v1"
+VAE_SRCNET_PRE_HEAD = "z-image-vae-srcnet-v2"
+
+
 # The Trainer's standard 2D trunk. Each native backbone still supplies its own
 # feature width, latent packing and effective pixel stride.
 PIXELHEAD_ARCHITECTURE = "image-pixelhead-v3"

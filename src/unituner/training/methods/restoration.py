@@ -31,6 +31,7 @@ from unituner.models.krea2.conditioning import Krea2TextFeatures, batch_text
 from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.z_image.loading import load_z_image_vae
 from unituner.models.z_image.pixelhead import RestorationPixelHead, VaeSRCnet
+from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import compute_context
 from unituner.progress import status
 from unituner.training.contracts import StepResult
@@ -117,7 +118,10 @@ class RestorationMethod:
                 image_latent_geometry(self.vae).spatial_factor,
             ).to(device)
         if config.uses_vae_srcnet:
-            self.srcnet = VaeSRCnet().to(device)
+            model = binding.model
+            if not isinstance(model, ZImageTransformer):
+                raise ValueError("VAE SRCnet requires Z-Image")
+            self.srcnet = VaeSRCnet(feature_width=model.config.dim if options.srcnet_pre_head else None).to(device)
         status("[train] Restoration VAE loaded; installing encoder adapters")
         self.vae.compute_precision = self.compute_precision
         self.posterior: Literal["mean", "sample"] = restoration_posterior(config.model.family, options.posterior)
@@ -210,11 +214,16 @@ class RestorationMethod:
         self, low: Tensor, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures
     ) -> Tensor:
         """Share the restoration graph between training and previews."""
-        if self.pixelhead is None:
-            decoded = self.decode(self.restore(low_latents, captions))
-            return decoded if self.srcnet is None else self.srcnet(decoded, low)
-        features, restored = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
-        return self.pixelhead(low, features, restored)
+        features = None
+        if self.pixelhead is not None or (self.srcnet is not None and self.srcnet.pre_head_projection is not None):
+            features, restored = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
+        else:
+            restored = self.restore(low_latents, captions)
+        if self.pixelhead is not None:
+            assert features is not None
+            return self.pixelhead(low, features, restored)
+        decoded = self.decode(restored)
+        return decoded if self.srcnet is None else self.srcnet(decoded, low, features)
 
     def restore(self, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures) -> Tensor:
         """Dispatch native restoration with model-specific caption geometry and host lengths."""

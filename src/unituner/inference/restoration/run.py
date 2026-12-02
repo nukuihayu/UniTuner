@@ -47,6 +47,7 @@ from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
 from unituner.models.z_image.loading import load_z_image_vae
 from unituner.models.z_image.pixelhead import VaeSRCnet
 from unituner.models.z_image.restoration import restore_latents
+from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import FLOAT_DTYPES
 
 
@@ -121,11 +122,21 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         validate_model_selection(config.model, model)
         if model_latent_channels(model) != geometry.channels:
             raise ValueError("Restoration model variant/channels differ from the supplied model/vae")
+        srcnet = None
+        if config.vae_srcnet_weights is not None:
+            if not isinstance(model, ZImageTransformer):
+                raise ValueError("VAE SRCnet requires Z-Image")
+            state = dict(iter_tensors(Path(config.vae_srcnet_weights)))
+            guided = any(key.startswith(("pre_head_norm.", "pre_head_projection.")) for key in state)
+            srcnet = VaeSRCnet(feature_width=model.config.dim if guided else None)
+            srcnet.load_state_dict(state, strict=True)
+            del state
+        features = None
         with (
             torch.autocast(selected.type, enabled=spec.inference_precision == "bf16", dtype=torch.bfloat16),
             image_adapter(model, config.adapter),
         ):
-            if head_path is not None:
+            if head_path is not None or (srcnet is not None and srcnet.pre_head_projection is not None):
                 if isinstance(caption, FluxTextFeatures):
                     condition = FluxTextFeatures(caption.captions.to(selected), caption.pooled.to(selected))
                 elif isinstance(caption, Krea2TextFeatures):
@@ -177,6 +188,7 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                     else restore_latents(model, low_latents.to(selected), condition, sigma=sigma)
                 ).cpu()
         if head_path is not None:
+            assert features is not None
             head = build_pixelhead(model, family, geometry.spatial_factor)
             del model
             head.load_state_dict(dict(iter_tensors(Path(head_path))), strict=True)
@@ -188,11 +200,13 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                 vae.to(selected)
                 with torch.autocast(selected.type, enabled=False):
                     decoded = decode_restoration_latents(vae, restored.to(selected))
-                    if config.vae_srcnet_weights is not None:
-                        srcnet = VaeSRCnet()
-                        srcnet.load_state_dict(dict(iter_tensors(Path(config.vae_srcnet_weights))), strict=True)
+                    if srcnet is not None:
                         vae.cpu()
-                        decoded = srcnet.to(selected).eval()(decoded, pixels.unsqueeze(0).to(selected))
+                        decoded = srcnet.to(selected).eval()(
+                            decoded,
+                            pixels.unsqueeze(0).to(selected),
+                            None if features is None else features.to(selected),
+                        )
                     result = decoded[0, :, :height, :width].float().cpu()
             finally:
                 vae.cpu()

@@ -1037,7 +1037,9 @@ num_images = 1
         assert not (root / "vae-run/weights/model.pixelhead.safetensors").exists()
         assert len(decoder_calls) > 1
         with TensorReader(vae_head) as reader:
-            assert reader.metadata()["unituner.restoration.head"] == "z-image-vae-srcnet-v1"
+            assert reader.metadata()["unituner.restoration.head"] == "z-image-vae-srcnet-v2"
+            assert reader.read("pre_head_projection.2.weight").count_nonzero() > 0
+            vae_metadata = reader.metadata()
             assert reader.read("refiner.output.weight").count_nonzero() > 0
         vae_resumed = root / "vae-resumed"
         training.write_text(vae_training.replace((root / "vae-run").as_posix(), vae_resumed.as_posix()))
@@ -1055,5 +1057,14 @@ num_images = 1
         refined = vae_config.model_copy(update={"srcnet_weights": str(vae_head)})
         assert restore(refined, device="cpu") == 0
         assert (root / "restored.png").read_bytes() != baseline
+        with Image.open(root / "restored.png") as result:
+            assert result.size == (32, 32)
+        legacy_head = root / "legacy.srcnet.safetensors"
+        save_tensors(
+            {name: value for name, value in iter_tensors(vae_head) if not name.startswith("pre_head_")},
+            legacy_head,
+            metadata={**vae_metadata, "unituner.restoration.head": "z-image-vae-srcnet-v1"},
+        )
+        assert restore(refined.model_copy(update={"srcnet_weights": str(legacy_head)}), device="cpu") == 0
         with Image.open(root / "restored.png") as result:
             assert result.size == (32, 32)
