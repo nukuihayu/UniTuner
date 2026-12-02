@@ -169,8 +169,12 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         del model
         if head_path is not None:
             tensors = dict(iter_tensors(Path(head_path)))
-            head_type = PyramidRestorationPixelHead if "up_eighth.0.weight" in tensors else RestorationPixelHead
-            head = head_type(features.size(1), restored.size(1))
+            if "up_eighth.0.weight" in tensors:
+                head = PyramidRestorationPixelHead(features.size(1), restored.size(1))
+            else:
+                head = RestorationPixelHead(
+                    features.size(1), restored.size(1), multiscale="coarse.0.weight" in tensors
+                )
             head.load_state_dict(tensors, strict=True)
             head.to(selected).eval()
             result = head(pixels.unsqueeze(0).to(selected), features, restored)[0].float().cpu()

@@ -27,3 +27,14 @@ def test_zero_residual_starts_at_base_and_trains_with_the_trunk() -> None:
     output.square().mean().backward()
     for gradient in (tokens.grad, latents.grad, head.residual.weight.grad):
         assert gradient is not None and torch.isfinite(gradient).all() and torch.count_nonzero(gradient)
+
+    assert head.coarse is not None and head.coarse_up is not None
+    with torch.no_grad():
+        head.residual.weight.sub_(0.01 * head.residual.weight.grad)
+    head.zero_grad(set_to_none=True)
+    head(low, tokens, latents).square().mean().backward()
+    for layer in (head.refine, head.coarse[0], head.coarse[1], head.coarse_up[0]):
+        assert any(
+            p.grad is not None and torch.isfinite(p.grad).all() and torch.count_nonzero(p.grad)
+            for p in layer.parameters()
+        )

@@ -153,7 +153,7 @@ def _rgb16_to_rgb4(prediction: Tensor) -> Tensor:
 class RestorationPixelHead(nn.Module):
     """Predict image patches on the DiT grid and refine them against aligned LQ pixels."""
 
-    def __init__(self, feature_width: int, latent_channels: int) -> None:
+    def __init__(self, feature_width: int, latent_channels: int, *, multiscale: bool = True) -> None:
         super().__init__()
         width = 384
         self.token_projection = nn.Conv2d(feature_width, width, 1)
@@ -162,6 +162,9 @@ class RestorationPixelHead(nn.Module):
         self.rgb16 = nn.Conv2d(width, 3 * 16**2, 1)
         self.refine_fusion = nn.Conv2d(96, 48, 1)
         self.refine = NAFBlock(48)
+        # A single-scale head is still loadable for inference from older exports.
+        self.coarse = nn.Sequential(nn.Conv2d(48, 64, 2, stride=2), NAFBlock(64)) if multiscale else None
+        self.coarse_up = nn.Sequential(nn.Conv2d(64, 192, 1), nn.PixelShuffle(2)) if multiscale else None
         self.residual = nn.Conv2d(48, 48, 1)
         nn.init.zeros_(self.residual.weight)
         nn.init.zeros_(self.residual.bias)
@@ -179,5 +182,7 @@ class RestorationPixelHead(nn.Module):
         latent_patches = self.latent_projection(F.pixel_unshuffle(latents.to(dtype), 2))
         base4 = _rgb16_to_rgb4(self.rgb16(self.trunk(tokens + latent_patches)))
         lq4 = F.pixel_unshuffle(pixels.to(base4.dtype), 4)
-        correction = self.refine(self.refine_fusion(torch.cat((base4, lq4), dim=1)))
-        return F.pixel_shuffle(base4 + self.residual(correction), 4)
+        fine = self.refine(self.refine_fusion(torch.cat((base4, lq4), dim=1)))
+        if self.coarse is not None and self.coarse_up is not None:
+            fine = fine + self.coarse_up(self.coarse(fine))
+        return F.pixel_shuffle(base4 + self.residual(fine), 4)
