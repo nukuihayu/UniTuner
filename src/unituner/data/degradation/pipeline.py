@@ -571,7 +571,6 @@ def degrade_pair(
     else:
         record("source", image, scale=scale, target=list(target))
 
-    noise_after_alignment = False
     for index, stage in enumerate((first, second), 1):
         offset = (index - 1) * 4
         blur_rng, resize_rng, noise_rng, codec_rng = streams[offset : offset + 4]
@@ -592,10 +591,6 @@ def degrade_pair(
         if shuffle:
             order_rng.shuffle(operations)
         if not upstream and index == 2:
-            # Some LQ inputs pick up noise after resizing to the training resolution.
-            noise_after_alignment = shuffle and streams[15].random() < 0.5
-            if noise_after_alignment:
-                operations.remove("noise")
             operations.remove("compression")
             operations.append("compression")
         for operation in operations:
@@ -670,11 +665,10 @@ def degrade_pair(
     mode = str(streams[11].choice(_LEGACY_ALIGNMENT_MODES if upstream else _RESIZE_MODES))
     image = _resize(image, height, width, streams[11], mode=mode, upstream=upstream)
     record("alignment", image, mode=mode)
-    if noise_after_alignment:
-        start = len(trace) if trace is not None else 0
-        image = add_noise(image, second.noise, streams[6], trace=trace)
-        if trace is not None:
-            trace[start]["stage"] = 2
+    isp_rng = streams[15]
+    if not upstream and isp_rng.random() < settings.post_alignment_isp_probability:
+        image = _linear_camera_noise(image.clip(0, 1), isp_rng)
+        record("noise", image, kind="isp")
     value = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1)
     value = (value * 255).round().clamp(0, 255) / 255
     record("quantize", value.permute(1, 2, 0).numpy())

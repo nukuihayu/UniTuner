@@ -201,6 +201,9 @@ class DegradationConfig(DistributionConfig, frozen=True):
         exclude_if=lambda value: not value,
         description="Match OMGSR's final sinc response on the aligned image at the configured degradation scale",
     )
+    post_alignment_isp_probability: Probability = Field(
+        default=0.1, description="Apply linear camera noise after alignment in the Trainer two-stage recipe"
+    )
     gray_probability: Probability = 0.0
     color_jitter_probability: Probability = 0.0
     brightness: Range = (0.5, 1.5)

@@ -188,7 +188,6 @@ def test_two_stages_shuffle_and_compress_once_per_stage(shuffle):
     )
     orders = {1: set(), 2: set()}
     tails = set()
-    noise_positions = set()
     for seed in range(24):
         trace = []
         degrade_image(torch.full((3, 64, 96), 0.5), cfg, seed, trace=trace)
@@ -198,20 +197,16 @@ def test_two_stages_shuffle_and_compress_once_per_stage(shuffle):
             if stage == 2:
                 noise = next(event for event in trace if event.get("stage") == 2 and event["op"] == "noise")
                 alignment = next(event for event in trace if event["op"] == "alignment")
-                after_alignment = trace.index(noise) > trace.index(alignment)
-                noise_positions.add(after_alignment)
-                if after_alignment:
-                    assert ops[-1] == "noise"
-                    assert noise["shape"] == [64, 96]
-                    assert trace[-2] is noise
-                    ops = ops[:-1]
+                assert trace.index(noise) < trace.index(alignment)
                 assert ops[-1] == "compression"
             orders[stage].add(ops)
         final = [event["op"] for event in trace if event.get("stage") is None]
+        if final[-2] == "noise":
+            assert trace[-2]["kind"] == "isp"
+            assert trace[-2]["shape"] == [64, 96]
         tails.add(tuple(final[1:]))
         assert next(event for event in trace if event["op"] == "native_lq")["shape"] == [8, 12]
         assert sum(event["op"] == "compression" for event in trace) == 2
-    assert noise_positions == ({False, True} if shuffle else {False})
     for stage_orders in orders.values():
         if shuffle:
             assert len(stage_orders) > 1
@@ -219,6 +214,7 @@ def test_two_stages_shuffle_and_compress_once_per_stage(shuffle):
             assert stage_orders == {("blur", "resize", "noise", "compression")}
     assert tails == {
         ("delivery_resize", "final_sinc", "native_lq", "alignment", "quantize"),
+        ("delivery_resize", "final_sinc", "native_lq", "alignment", "noise", "quantize"),
     }
 
 
