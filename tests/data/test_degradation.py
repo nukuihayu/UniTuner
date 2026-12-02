@@ -58,8 +58,8 @@ def test_default_two_stage_recipe():
     assert cfg.scale == 4
     assert cfg.second.resize_probabilities == (0.25, 0.45, 0.30)
     assert cfg.first.resize_probabilities == (0.20, 0.70, 0.10)
-    assert cfg.first.resize_range == (0.3, 1.5)
-    assert cfg.second.resize_range == (0.6, 1.2)
+    assert cfg.first.resize_range == (0.5, 1.5)
+    assert cfg.second.resize_range == (0.8, 1.2)
     assert (cfg.first.random_order_probability, cfg.second.random_order_probability) == (0.8, 0.9)
     assert (cfg.first.noise.gaussian_probability, cfg.first.noise.iso_probability) == (0.3, 0.5)
     assert (cfg.second.noise.gaussian_probability, cfg.second.noise.iso_probability) == (0.25, 0.6)
@@ -253,10 +253,10 @@ def test_sinc_is_untapered_official_circular_filter():
 
 def test_second_stage_can_undershoot_native_lq_with_integer_phase_stable_size():
     cfg = DegradationConfig()
-    assert cfg.first.resize_range == (0.3, 1.5)
-    assert cfg.second.resize_range == (0.6, 1.2)
+    assert cfg.first.resize_range == (0.5, 1.5)
+    assert cfg.second.resize_range == (0.8, 1.2)
     draws = [_resize_scale(cfg.second, np.random.default_rng(seed)) for seed in range(1000)]
-    assert 0.6 <= min(draws) < 0.61
+    assert 0.8 <= min(draws) < 0.81
     assert 1.19 < max(draws) <= 1.2
     undershot = False
     for seed in range(64):

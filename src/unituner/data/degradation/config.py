@@ -101,7 +101,7 @@ class StageConfig(DistributionConfig, frozen=True):
     blur: BlurConfig = Field(default_factory=BlurConfig)
     sinc_probability: Probability = 0.15
     resize_probabilities: Probabilities = (0.20, 0.70, 0.10)
-    resize_range: Range = (0.3, 1.5)
+    resize_range: Range = (0.5, 1.5)
     random_order_probability: Probability = 0.8
     noise: NoiseConfig = Field(default_factory=NoiseConfig)
     compression: CompressionConfig = Field(default_factory=CompressionConfig)
@@ -139,7 +139,7 @@ class SecondStageConfig(StageConfig, frozen=True):
     blur: SecondBlurConfig = Field(default_factory=SecondBlurConfig)
     blur_probability: Probability = 0.35
     resize_probabilities: Probabilities = (0.25, 0.45, 0.30)
-    resize_range: Range = (0.6, 1.2)
+    resize_range: Range = (0.8, 1.2)
     random_order_probability: Probability = 0.9
     noise: SecondNoiseConfig = Field(default_factory=SecondNoiseConfig)
     compression: SecondCompressionConfig = Field(default_factory=SecondCompressionConfig)
