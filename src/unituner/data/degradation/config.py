@@ -26,6 +26,7 @@ def _probabilities(value: tuple[float, ...]) -> tuple[float, ...]:
 type Range = Annotated[tuple[float, float], AfterValidator(_range)]
 type Scale = Annotated[float, Field(ge=1, le=16)] | Annotated[tuple[float, float], AfterValidator(_scale_range)]
 type Probabilities = Annotated[tuple[float, float, float], AfterValidator(_probabilities)]
+type CodecProbabilities = Annotated[tuple[float, float], AfterValidator(_probabilities)]
 type Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
@@ -81,19 +82,16 @@ class NoiseConfig(DistributionConfig, frozen=True):
 
 
 class CompressionConfig(DistributionConfig, frozen=True):
-    """Probabilities and encoder parameters for JPEG, WebP and JPEG2000."""
+    """Probabilities and encoder parameters for JPEG and WebP."""
 
-    codec_probabilities: Probabilities = (0.65, 0.25, 0.10)
+    codec_probabilities: CodecProbabilities = (0.75, 0.25)
     jpeg_quality: Range = (60.0, 95.0)
     webp_quality: Range = (50.0, 95.0)
-    jpeg2000_quality: Range = (65.0, 90.0)
 
     @model_validator(mode="after")
     def validate_quality(self) -> Self:
         if any(not 0 < bounds[0] <= bounds[1] <= 100 for bounds in (self.jpeg_quality, self.webp_quality)):
             raise ValueError("Compression quality bounds must lie within (0,100]")
-        if not 0 < self.jpeg2000_quality[0] <= self.jpeg2000_quality[1] <= 1000:
-            raise ValueError("JPEG2000 compression X1000 bounds must lie within (0,1000]")
         return self
 
 
@@ -126,10 +124,9 @@ class SecondNoiseConfig(NoiseConfig, frozen=True):
 
 
 class SecondCompressionConfig(CompressionConfig, frozen=True):
-    codec_probabilities: Probabilities = (0.60, 0.30, 0.10)
+    codec_probabilities: CodecProbabilities = (0.70, 0.30)
     jpeg_quality: Range = (60.0, 100.0)
     webp_quality: Range = (45.0, 95.0)
-    jpeg2000_quality: Range = (60.0, 95.0)
 
 
 class SecondBlurConfig(BlurConfig, frozen=True):

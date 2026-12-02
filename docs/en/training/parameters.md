@@ -494,17 +494,15 @@ Configure Trainer synthetic degradation here. See [datasets](datasets.md) for th
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `codec_probabilities` | `[0.65,0.25,0.10]` | JPEG / WebP / JPEG2000 |
+| `codec_probabilities` | `[0.75,0.25]` | JPEG / WebP |
 | `jpeg_quality / webp_quality` | `[60,95] / [50,95]` | OpenCV encoder quality / 编码质量 |
-| `jpeg2000_quality` | `[65,90]` | OpenCV COMPRESSION_X1000 |
 
 ## `SecondCompressionConfig`
 
 | Field / 字段 | Default / 默认 | Meaning / 说明 |
 | --- | --- | --- |
-| `codec_probabilities` | `[0.60,0.30,0.10]` | JPEG / WebP / JPEG2000 |
+| `codec_probabilities` | `[0.70,0.30]` | JPEG / WebP |
 | `jpeg_quality / webp_quality` | `[60,100] / [45,95]` | Second-stage encoder quality / 第二阶段编码质量 |
-| `jpeg2000_quality` | `[60,95]` | OpenCV COMPRESSION_X1000 |
 
 ## `restore` command
 

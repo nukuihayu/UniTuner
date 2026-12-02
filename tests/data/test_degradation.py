@@ -62,8 +62,8 @@ def test_default_two_stage_recipe():
     assert (cfg.first.random_order_probability, cfg.second.random_order_probability) == (0.8, 0.9)
     assert (cfg.first.noise.gaussian_probability, cfg.first.noise.iso_probability) == (0.3, 0.5)
     assert (cfg.second.noise.gaussian_probability, cfg.second.noise.iso_probability) == (0.25, 0.6)
-    assert cfg.first.compression.codec_probabilities == (0.65, 0.25, 0.10)
-    assert cfg.second.compression.codec_probabilities == (0.60, 0.30, 0.10)
+    assert cfg.first.compression.codec_probabilities == (0.75, 0.25)
+    assert cfg.second.compression.codec_probabilities == (0.70, 0.30)
     assert cfg.final_sinc_probability == 0.7
     assert _kernel_profile(512) == (tuple(range(7, 22, 2)), 21, 13)
     assert _kernel_profile() == (tuple(range(11, 42, 2)), 41, 25)
@@ -371,15 +371,13 @@ def test_scale_eight_is_explicit_and_controls_native_grid():
     torch.testing.assert_close(result * 255, (result * 255).round(), atol=2e-5, rtol=0)
 
 
-@pytest.mark.parametrize("codec", ["jpeg", "webp", "jpeg2000"])
+@pytest.mark.parametrize("codec, probabilities", [("jpeg", (1.0, 0.0)), ("webp", (0.0, 1.0))])
 @pytest.mark.parametrize("shape", [(48, 64), (3, 5), (1, 1)])
-def test_compression_roundtrip_preserves_shape_and_rgb(codec, shape):
-    probabilities = tuple(float(name == codec) for name in ("jpeg", "webp", "jpeg2000"))
+def test_compression_roundtrip_preserves_shape_and_rgb(codec, probabilities, shape):
     settings = CompressionConfig(
         codec_probabilities=probabilities,
         jpeg_quality=(100.0, 100.0),
         webp_quality=(100.0, 100.0),
-        jpeg2000_quality=(1000.0, 1000.0),
     )
     source = np.broadcast_to(np.array([0.8, 0.3, 0.1], dtype=np.float32), (*shape, 3)).copy()
     trace = []
@@ -392,10 +390,11 @@ def test_compression_roundtrip_preserves_shape_and_rgb(codec, shape):
 def test_compression_rejects_invalid_codec_weights_and_quality():
     with pytest.raises(ValidationError):
         CompressionConfig(codec_probabilities=(0.6, 0.3, 0.2))
+    with pytest.raises(ValidationError):
+        CompressionConfig(codec_probabilities=(0.6, 0.3))
     for kwargs in (
         {"jpeg_quality": (0.0, 95.0)},
         {"webp_quality": (20.0, 101.0)},
-        {"jpeg2000_quality": (60.0, 1001.0)},
     ):
         with pytest.raises(ValidationError):
             CompressionConfig(**kwargs)

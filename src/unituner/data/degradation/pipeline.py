@@ -56,7 +56,7 @@ def _upstream_stages() -> tuple[StageConfig, SecondStageConfig]:
             poisson_scale=(0.05, 2.0),
             gray_probability=0.4,
         ),
-        compression=CompressionConfig(codec_probabilities=(1.0, 0.0, 0.0), jpeg_quality=(60.0, 95.0)),
+        compression=CompressionConfig(codec_probabilities=(1.0, 0.0), jpeg_quality=(60.0, 95.0)),
     )
     second = SecondStageConfig(
         blur=SecondBlurConfig(sigma=(0.2, 1.5), probabilities=probabilities),
@@ -68,7 +68,7 @@ def _upstream_stages() -> tuple[StageConfig, SecondStageConfig]:
         noise=SecondNoiseConfig(
             gaussian_probability=0.5, iso_probability=0.0, gaussian_sigma=(1.0, 12.0), gray_probability=0.4
         ),
-        compression=SecondCompressionConfig(codec_probabilities=(1.0, 0.0, 0.0), jpeg_quality=(60.0, 100.0)),
+        compression=SecondCompressionConfig(codec_probabilities=(1.0, 0.0), jpeg_quality=(60.0, 100.0)),
     )
     return first, second
 
@@ -266,18 +266,13 @@ def _compress(
         if trace is not None:
             trace.append({"op": "compression", "codec": "diffjpeg", "quality": quality, "shape": list(image.shape[:2])})
         return result
-    codec = str(rng.choice(("jpeg", "webp", "jpeg2000"), p=settings.codec_probabilities))
+    codec = str(rng.choice(("jpeg", "webp"), p=settings.codec_probabilities))
     bounds, extension, flag = {
         "jpeg": (settings.jpeg_quality, ".jpg", cv2.IMWRITE_JPEG_QUALITY),
         "webp": (settings.webp_quality, ".webp", cv2.IMWRITE_WEBP_QUALITY),
-        "jpeg2000": (settings.jpeg2000_quality, ".jp2", cv2.IMWRITE_JPEG2000_COMPRESSION_X1000),
     }[codec]
     quality = _sample(bounds, rng)
     rgb = np.rint(image.clip(0, 1) * 255).astype(np.uint8)
-    height, width = rgb.shape[:2]
-    # OpenJPEG's default wavelet pyramid requires at least 32 pixels on each axis.
-    if codec == "jpeg2000" and min(height, width) < 32:
-        rgb = np.pad(rgb, ((0, max(0, 32 - height)), (0, max(0, 32 - width)), (0, 0)), mode="reflect")
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     success, encoded = cv2.imencode(extension, bgr, [flag, round(quality)])
     if not success:
@@ -285,7 +280,7 @@ def _compress(
     decoded = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
     if decoded is None:
         raise RuntimeError(f"OpenCV failed to decode {codec} degradation")
-    result = cv2.cvtColor(decoded[:height, :width], cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    result = cv2.cvtColor(decoded, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     if trace is not None:
         trace.append(
             {
