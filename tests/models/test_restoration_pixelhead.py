@@ -72,6 +72,8 @@ def test_native_video_vae_latent_layout(family):
     torch.testing.assert_close(restored, expected.squeeze(2))
     assert features.shape[-2:] == (2, 3)
     head = build_pixelhead(model, family, factor)
+    assert head.token_projection.out_channels == 1024
+    assert head.rgb.in_channels == 512 and head.rgb.out_channels == 192
     pixels = torch.rand(1, 3, 32, 48)
     output = head(pixels, features, restored)
     assert output.shape == pixels.shape

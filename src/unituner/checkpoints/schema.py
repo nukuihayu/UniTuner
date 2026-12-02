@@ -6,6 +6,7 @@ from unituner.artifacts.hashing import canonical_sha256
 from unituner.config.optimizer import DEFAULT_ADAMW_CONFIG
 from unituner.config.training import TrainingConfig
 from unituner.models.catalog import ModelFamily
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
 
 
 class ResumeIdentity(BaseModel):
@@ -87,7 +88,7 @@ def build_resume_identity(
             restoration["vae_srcnet"] = "z-image-vae-srcnet-v1"
         if config.method.restoration is not None and config.method.restoration.uses_pixelhead:
             restoration["pixelhead"] = True
-            restoration["pixelhead_architecture"] = "image-pixelhead-v2"
+            restoration["pixelhead_architecture"] = PIXELHEAD_ARCHITECTURE
         else:
             restoration.pop("pixelhead", None)
         if values["method"]["restoration"]["calibration_sampling"] == "random":

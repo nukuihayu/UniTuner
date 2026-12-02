@@ -24,6 +24,7 @@ from unituner.models.catalog import ModelFamily, image_family_spec, supports_res
 from unituner.models.components.conditioning import Caption
 from unituner.models.components.image_encoders import load_image_vae
 from unituner.models.components.image_geometry import image_latent_geometry
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
 from unituner.models.components.restoration_pixelhead import build_pixelhead, restoration_features
 from unituner.models.flux.conditioning import FluxTextFeatures
 from unituner.models.flux.restoration import restore_latents as restore_flux
@@ -74,6 +75,14 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             raise ValueError("Restoration entry supports CPU and CUDA devices")
         sigma = _restoration_sigma(config)
         head_path = config.pixelhead_weights if config.uses_pixelhead else None
+        if head_path is not None:
+            with TensorReader(Path(head_path)) as reader:
+                metadata = reader.metadata()
+            if metadata.get("unituner.restoration.pixelhead_family", family.value) != family.value:
+                raise ValueError("PixelHead weights belong to a different model family")
+            architecture = metadata.get("unituner.restoration.head", PIXELHEAD_ARCHITECTURE)
+            if architecture != PIXELHEAD_ARCHITECTURE:
+                raise ValueError(f"PixelHead weights use {architecture}; expected {PIXELHEAD_ARCHITECTURE}")
         vae = (
             load_z_image_vae(Path(vae_path), encoder_only=True).eval().requires_grad_(False)
             if head_path is not None and family == ModelFamily.Z_IMAGE
@@ -168,14 +177,6 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                     else restore_latents(model, low_latents.to(selected), condition, sigma=sigma)
                 ).cpu()
         if head_path is not None:
-            with TensorReader(Path(head_path)) as reader:
-                metadata = reader.metadata()
-            if metadata.get("unituner.restoration.pixelhead_family", family.value) != family.value:
-                raise ValueError("PixelHead weights belong to a different model family")
-            if metadata.get("unituner.restoration.head", "image-pixelhead-v2") != "image-pixelhead-v2":
-                raise ValueError(
-                    "PixelHead requires weights trained with the current architecture (image-pixelhead-v2)"
-                )
             head = build_pixelhead(model, family, geometry.spatial_factor)
             del model
             head.load_state_dict(dict(iter_tensors(Path(head_path))), strict=True)

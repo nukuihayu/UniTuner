@@ -124,6 +124,8 @@ def test_native_restoration_gradients_and_three_updates(family, variant, mode):
         torch.testing.assert_close(restored, native_prediction(family, model, low, caption, 0.244))
         factor = 8 if family == "flux" else 16
         head = build_pixelhead(model, ModelFamily(family), factor).to(device)
+        assert head.token_projection.out_channels == 1024
+        assert head.rgb.in_channels == 512 and head.rgb.out_channels == 192
         pixels = low.new_zeros((low.shape[0], 3, low.shape[-2] * factor, low.shape[-1] * factor))
         output = head(pixels, features, restored)
         assert output.shape == pixels.shape

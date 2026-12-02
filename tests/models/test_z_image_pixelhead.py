@@ -3,7 +3,8 @@
 import torch
 from torch.nn import functional as F
 
-from unituner.models.components.pixelhead_profiles import PixelHeadProfile
+from unituner.models.catalog import ModelFamily
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_PROFILES
 from unituner.models.z_image.pixelhead import RestorationPixelHead, _rgb_to_rgb4
 
 
@@ -16,7 +17,15 @@ def test_rgb_patch_repacking_preserves_spatial_and_channel_order() -> None:
 
 
 def test_zero_residual_starts_at_base_and_trains_with_the_trunk() -> None:
-    head = RestorationPixelHead(24, 16, profile=PixelHeadProfile(32, 16))
+    head = RestorationPixelHead(24, 16, profile=PIXELHEAD_PROFILES[ModelFamily.Z_IMAGE])
+    assert head.token_projection.out_channels == 1024
+    assert head.rgb.in_channels == 512 and head.rgb.out_channels == 192
+    assert len(head.trunk) == 2 and len(head.fine_trunk) == 1
+    for block in (*head.trunk, *head.fine_trunk):
+        assert block.spatial.kernel_size == (3, 3)
+        assert block.spatial.groups == block.expand.in_features
+        assert block.expand.out_features == 4 * block.expand.in_features
+        torch.testing.assert_close(block.scale, torch.ones_like(block.scale))
     low = torch.randn(1, 3, 32, 48)
     tokens = torch.randn(1, 24, 2, 3, requires_grad=True)
     latents = torch.randn(1, 16, 4, 6, requires_grad=True)

@@ -89,13 +89,13 @@ class VaeSRCnet(nn.Module):
 class ConvNeXtBlock(nn.Module):
     """Mix neighboring image tokens with a depthwise convolution and channel MLP."""
 
-    def __init__(self, width: int, kernel: int = 7) -> None:
+    def __init__(self, width: int) -> None:
         super().__init__()
-        self.spatial = nn.Conv2d(width, width, kernel, padding=kernel // 2, groups=width)
+        self.spatial = nn.Conv2d(width, width, 3, padding=1, groups=width)
         self.norm = nn.LayerNorm(width)
-        self.expand = nn.Linear(width, 2 * width)
-        self.project = nn.Linear(2 * width, width)
-        self.scale = nn.Parameter(torch.full((width,), 1e-6))
+        self.expand = nn.Linear(width, 4 * width)
+        self.project = nn.Linear(4 * width, width)
+        self.scale = nn.Parameter(torch.ones(width))
 
     def forward(self, x: Tensor) -> Tensor:
         mixed = self.norm(self.spatial(x).movedim(1, -1))
@@ -133,9 +133,9 @@ class RestorationPixelHead(nn.Module):
         self.token_projection = nn.Conv2d(feature_width, width, 1)
         self.latent_projection = nn.Conv2d(latent_patch**2 * latent_channels, width, 1)
         self.token_norm = nn.LayerNorm(feature_width)
-        self.trunk = nn.Sequential(*(ConvNeXtBlock(width, profile.kernel) for _ in range(profile.blocks)))
+        self.trunk = nn.Sequential(*(ConvNeXtBlock(width) for _ in range(profile.blocks)))
         self.feature_up = nn.Sequential(nn.Conv2d(width, 4 * profile.fine_width, 1), nn.PixelShuffle(2))
-        self.fine_trunk = nn.Sequential(*(ConvNeXtBlock(profile.fine_width, 3) for _ in range(profile.fine_blocks)))
+        self.fine_trunk = nn.Sequential(*(ConvNeXtBlock(profile.fine_width) for _ in range(profile.fine_blocks)))
         self.rgb = nn.Conv2d(profile.fine_width, 3 * (pixel_stride // 2) ** 2, 1)
         self.refine_fusion = nn.Conv2d(96, 48, 1)
         self.refine = NAFBlock(48)

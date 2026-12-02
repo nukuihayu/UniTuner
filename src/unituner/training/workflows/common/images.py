@@ -33,6 +33,7 @@ from unituner.execution.runtime import runtime_scope
 from unituner.logging import set_context
 from unituner.models.catalog import IMAGE_FAMILIES, image_family_spec
 from unituner.models.components.conditioning import batch_captions
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
 from unituner.models.flux.transformer import FluxTransformer
 from unituner.models.image import ImageModel, image_adapter_targets, load_image_model, validate_model_selection
 from unituner.models.qwen_image_2_1.data.cache.storage import QwenImage21CacheRecord, read_qwen_image_21_record
@@ -573,7 +574,7 @@ def train(
                     dtype=save_dtype,
                     metadata={
                         **method_metadata,
-                        "unituner.restoration.head": "image-pixelhead-v2",
+                        "unituner.restoration.head": PIXELHEAD_ARCHITECTURE,
                         "unituner.restoration.pixelhead_family": config.model.family.value,
                     },
                 )
