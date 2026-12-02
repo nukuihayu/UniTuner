@@ -20,6 +20,7 @@ from unituner.config.training_validation import (
     validate_training_preview,
 )
 from unituner.config.wan_experts import WanExpertTrainingConfig
+from unituner.models.catalog import ModelFamily
 
 
 class TrainingConfig(BaseModel):
@@ -47,6 +48,13 @@ class TrainingConfig(BaseModel):
                 "Restoration data groups must share one calibrated resolution",
                 "Set every restoration group to the same resolution used for calibration.",
             )
+        if self.method.restoration is not None and self.method.restoration.pixelhead:
+            if self.model.family != ModelFamily.Z_IMAGE:
+                raise ValueError("Restoration PixelHead requires Z-Image")
+            if self.train.adapter is not None or self.train.include_layers or self.train.exclude_layers:
+                raise ValueError("PixelHead freezes the DiT; supply its restored weights in model.weights")
+            if any(w != h or w % 16 for w, h in (group.resolution for group in self.dataset.groups.values())):
+                raise ValueError("PixelHead restoration requires square resolutions divisible by 16")
         validate_training_policy(self)
         validate_training_preview(self)
         for name, dataset in self.dataset.groups.items():

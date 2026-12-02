@@ -27,6 +27,10 @@ from unituner.models.flux.conditioning import FluxTextFeatures
 from unituner.models.image import model_latent_channels
 from unituner.models.krea2.conditioning import Krea2TextFeatures, batch_text
 from unituner.models.qwen_image.vae import QwenImageVAE
+from unituner.models.z_image.loading import load_z_image_vae
+from unituner.models.z_image.pixelhead import RestorationPixelHead
+from unituner.models.z_image.restoration import restoration_features
+from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import compute_context
 from unituner.progress import status
 from unituner.training.contracts import StepResult
@@ -56,6 +60,8 @@ class RestorationMethod:
     feature backbone once even when G/D share it. Caller owns optimizer creation
     and the shared engine; no independent training loop exists here.
     """
+
+    pixelhead: RestorationPixelHead | None = None
 
     def __init__(
         self,
@@ -98,7 +104,14 @@ class RestorationMethod:
         self.phase_cycles = options.phase_cycles
         self.phase_epsilon = options.phase_epsilon
         status(f"[train] Loading restoration VAE: {config.model.vae}")
-        self.vae = load_image_vae(Path(config.model.vae), family=config.model.family, device=device)
+        if options.pixelhead:
+            if not isinstance(binding.model, ZImageTransformer):
+                raise ValueError("Restoration PixelHead requires Z-Image")
+            self.vae = load_z_image_vae(Path(config.model.vae), device=device, encoder_only=True)
+            self.vae.eval().requires_grad_(False)
+            self.pixelhead = RestorationPixelHead(binding.model.config.dim, binding.model.config.in_channels).to(device)
+        else:
+            self.vae = load_image_vae(Path(config.model.vae), family=config.model.family, device=device)
         status("[train] Restoration VAE loaded; installing encoder adapters")
         self.vae.compute_precision = self.compute_precision
         self.posterior: Literal["mean", "sample"] = restoration_posterior(config.model.family, options.posterior)
@@ -128,6 +141,8 @@ class RestorationMethod:
                 precision=self.compute_precision,
             )
         self.modules: dict[str, nn.Module] = {"restoration": self.state}
+        if self.pixelhead is not None:
+            self.modules["pixelhead"] = self.pixelhead
         if self.encoder is not None:
             self.modules["encoder"] = self.encoder
         self.perceptual: DinoPerceptualLoss | None = None
@@ -182,6 +197,17 @@ class RestorationMethod:
     def decode(self, latents: Tensor) -> Tensor:
         """Decode native normalized restoration latents with the differentiable frozen VAE."""
         return decode_restoration_latents(self.vae, latents)
+
+    def generate_pixels(
+        self, low: Tensor, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures
+    ) -> Tensor:
+        """Share the restoration graph between training and previews."""
+        if self.pixelhead is None:
+            return self.decode(self.restore(low_latents, captions))
+        if not isinstance(self.binding.model, ZImageTransformer) or not isinstance(captions, Caption):
+            raise ValueError("Restoration PixelHead requires Z-Image captions and denoiser")
+        features, restored = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
+        return self.pixelhead(low, features, restored)
 
     def restore(self, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures) -> Tensor:
         """Dispatch native restoration with model-specific caption geometry and host lengths."""
@@ -316,7 +342,7 @@ class RestorationMethod:
         """Yield G then detached D graphs in original per-microbatch forward order.
 
         Use the explicit posterior policy, frozen unadapted HQ encoding for LRR,
-        direct LQ denoising at native time and differentiable decoding under the configured compute precision.
+        direct LQ denoising at native time and differentiable RGB reconstruction.
         With LRR enabled, draw HQ posterior noise, LRR noise, then LQ posterior
         noise, matching Trainer. Without LRR skip the unused HQ branch; that
         variant does not preserve Trainer's unused HQ RNG draws. Shared D buffers
@@ -333,10 +359,8 @@ class RestorationMethod:
             low_latent = self.encode(low, posterior=self.posterior)
             if noise is None:
                 noise = torch.randn_like(low_latent)
-            self._trace("denoiser forward", low.device)
-            restored = self.restore(low_latent, captions)
-            self._trace("VAE decoder forward", low.device)
-            generated = self.decode(restored).float()
+            self._trace("denoiser and RGB reconstruction forward", low.device)
+            generated = self.generate_pixels(low, low_latent, captions).float()
             self._trace("computing restoration losses (DINO/GAN as configured)", low.device)
             logits = None
             if self.discriminator is not None:
@@ -361,7 +385,7 @@ class RestorationMethod:
                 total = total + wavelet
                 loss.metrics["wavelet"] = wavelet.detach()
             self._trace("generator loss ready; backward next", low.device)
-            del clean, noise, low_latent, restored, logits
+            del clean, noise, low_latent, logits
             yield StepResult(total, low.shape[0], "generator", loss.metrics)
             fake = generated.detach()
             del generated, total, loss

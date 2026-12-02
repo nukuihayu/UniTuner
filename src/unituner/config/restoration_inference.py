@@ -27,11 +27,17 @@ class RestorationInferenceConfig(BaseModel):
     attention_backend: Literal["torch", "kitchen-int8"] = "torch"
     sigma: float | None = Field(default=None, gt=0, lt=1)
     adapter: GenerationAdapterConfig | None = None
+    pixelhead_weights: str | None = Field(default=None, min_length=1)
+    resolution: int | None = Field(default=None, ge=16, multiple_of=16)
     encoder_weights: str | None = Field(default=None, min_length=1)
     reference_images: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def validate_references(self) -> Self:
+        if self.pixelhead_weights is not None and self.model.family != ModelFamily.Z_IMAGE:
+            raise ValueError("Restoration PixelHead requires Z-Image")
+        if self.resolution is not None and self.pixelhead_weights is None:
+            raise ValueError("Explicit restoration resolution requires pixelhead_weights")
         if self.reference_images and self.model.family != ModelFamily.MINIMAX_H3_IMAGE:
             raise ValueError("Restoration reference_images currently require MiniMax-H3-Image")
         if len(self.reference_images) > 16 or any(not path for path in self.reference_images):

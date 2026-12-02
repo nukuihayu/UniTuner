@@ -3,6 +3,7 @@
 # Modified to separate native computation from training and execution policies.
 """Compute native Z-Image reverse-flow predictions with exact artifact key paths."""
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import torch
@@ -108,6 +109,7 @@ class ZImageTransformer(nn.Module):
         *,
         patch_size: int = 2,
         frame_patch_size: int = 1,
+        pre_head: Callable[[Tensor], None] | None = None,
     ) -> Tensor:
         """Predict native reverse velocity at normalized reverse timesteps [B].
 
@@ -115,7 +117,8 @@ class ZImageTransformer(nn.Module):
         gradients reach every used projection and input. Sparse masks retain
         learned interior padding up to the final valid text position; this avoids
         truncating late valid tokens by incorrectly using the number of True entries.
-        Time is multiplied by the configured native scale exactly once.
+        Time is multiplied by the configured native scale exactly once. When
+        requested, pre_head receives the modulated valid image tokens only.
         """
         self._validate_inputs(latents, timesteps, captions, caption_mask, patch_size, frame_patch_size)
         batch, channels, frames, height, width = latents.shape
@@ -201,7 +204,13 @@ class ZImageTransformer(nn.Module):
                 unified = block(unified, frequencies, conditioning, attention_mask)
             if self.feature_recorder is not None and self.feature_recorder.captures(index):
                 self.feature_recorder.record(index, unified[:, :image_length])
-        prediction = self.all_final_layer[key](unified, conditioning)[:, :image_length]
+        if pre_head is None:
+            prediction = self.all_final_layer[key](unified, conditioning)[:, :image_length]
+        else:
+            final = self.all_final_layer[key]
+            features = final.pre_head_features(unified[:, :image_length], conditioning)
+            pre_head(features)
+            prediction = final.linear(features)
         return (
             prediction.reshape(
                 batch, frame_tokens, height_tokens, width_tokens, frame_patch_size, patch_size, patch_size, channels

@@ -36,6 +36,7 @@ class RestorationConfig(BaseModel):
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    pixelhead: bool = False
     midtimestep: int = Field(default=244, ge=1, le=998)
     sigma: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
     calibrate: bool = False

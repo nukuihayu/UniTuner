@@ -110,6 +110,7 @@ def train(
     config = resolve_training_precision(config)
     execution = config.execution
     restoration = config.method.kind == "restoration"
+    pixelhead = config.method.restoration is not None and config.method.restoration.pixelhead
     spec = image_family_spec(config.model.family)
     if config.model.family not in IMAGE_FAMILIES or any(
         data.kind != ("restoration" if restoration else "image") for data in config.dataset.groups.values()
@@ -252,24 +253,30 @@ def train(
                 targets = image_adapter_targets(model)
             else:
                 targets = binding.adapter_targets()
-        installation = session.own(
-            ParameterInstallation(
-                model,
-                adapter=config.train.adapter,
-                adapter_device=device,
-                adapter_dtype=torch.float32,
-                include_layers=config.train.include_layers,
-                exclude_layers=config.train.exclude_layers,
-                targets=targets,
+        installation = None
+        if pixelhead:
+            model.eval().requires_grad_(False)
+        else:
+            installation = session.own(
+                ParameterInstallation(
+                    model,
+                    adapter=config.train.adapter,
+                    adapter_device=device,
+                    adapter_dtype=torch.float32,
+                    include_layers=config.train.include_layers,
+                    exclude_layers=config.train.exclude_layers,
+                    targets=targets,
+                )
             )
-        )
         if config.execution.offloads_frozen_weights:
             session.own(FrozenModelPlacement(model, binding.regions, device=device))
         if restoration:
             method = RestorationMethod(config, binding, device, session)
         else:
             method = None
-        generator_groups = installation.plan.groups
+        generator_groups = () if installation is None else installation.plan.groups
+        if method is not None and method.pixelhead is not None:
+            generator_groups += (ParameterGroup("pixelhead", tuple(method.pixelhead.parameters())),)
         if method is not None and method.encoder is not None:
             generator_groups += (ParameterGroup("encoder", tuple(method.encoder.parameters())),)
         if alignment is not None and alignment.projection is not None:
@@ -289,7 +296,8 @@ def train(
             f"[train] Generator optimizer ready in {monotonic() - optimizer_started:.2f}s; Adam states allocate on first update"
         )
         optimizers = {"generator" if restoration else "main": optimizer}
-        modules: dict[str, nn.Module] = {"model": model, "adapter": installation.branches}
+        adapter_branches = nn.ModuleDict() if installation is None else installation.branches
+        modules: dict[str, nn.Module] = {"model": model, "adapter": adapter_branches}
         if alignment is not None and alignment.projection is not None:
             modules["repa"] = alignment.projection
         if method is not None:
@@ -306,7 +314,7 @@ def train(
         set_context(stage="recording training context")
         record_context(
             config,
-            installation.plan.target_names,
+            () if installation is None else installation.plan.target_names,
             identity,
             encoder_targets=method.encoder.names if method is not None and method.encoder is not None else (),
         )
@@ -542,21 +550,29 @@ def train(
                         else "0",
                     },
                 )
-            publish_image_model(
-                config,
-                model,
-                binding,
-                installation,
-                artifact,
-                dtype=save_dtype,
-                metadata=method_metadata,
-            )
+            if method is not None and method.pixelhead is not None:
+                save_tensors(
+                    method.pixelhead.state_dict(),
+                    artifact,
+                    dtype=save_dtype,
+                    metadata={**method_metadata, "unituner.restoration.head": "z-image-pixelhead-v1"},
+                )
+            elif installation is not None:
+                publish_image_model(
+                    config,
+                    model,
+                    binding,
+                    installation,
+                    artifact,
+                    dtype=save_dtype,
+                    metadata=method_metadata,
+                )
             publish_latest_weights(config, update)
             return artifact
 
         def preview(update: int) -> None:
             if preview_writer is not None:
-                preview_writer(update, model, installation.branches, method)
+                preview_writer(update, model, adapter_branches, method)
 
         run_updates(
             config,

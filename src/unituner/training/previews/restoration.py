@@ -66,7 +66,9 @@ class RestorationPreviews:
                 PreviewSample(pair, config.train.seed + position, group.resolution, group.horizontal_flip_probability)
             )
         self.samples = tuple(samples)
-        self.group_weights = {name: getattr(group, "sampling_weight", 1) for name, group in config.dataset.groups.items()}
+        self.group_weights = {
+            name: getattr(group, "sampling_weight", 1) for name, group in config.dataset.groups.items()
+        }
         self.weighted_slots: tuple[tuple[str, int], ...] = ()
         self.group_samples: dict[str, tuple[PreviewSample, ...]] = {}
         if any(weight != 1 for weight in self.group_weights.values()):
@@ -116,6 +118,7 @@ class RestorationPreviews:
             with operation_context(update=update, source=pair.high, phase="preview"):
                 low, high = self.dataset.read(pair, sample.resolution, sample.seed, sample.horizontal_flip_probability)
                 caption = method.captions((pair,))
-                latent = method.encode(low.unsqueeze(0).to(device))
-                restored = method.decode(method.restore(latent, caption))[0]
+                pixels = low.unsqueeze(0).to(device)
+                latent = method.encode(pixels)
+                restored = method.generate_pixels(pixels, latent, caption)[0]
                 save_image(_comparison(low, restored, high), self.directory / f"step-{update:08d}-{index:02d}.png")

@@ -6,6 +6,7 @@ from pathlib import Path
 import torch
 
 from unituner.adapters.encoder import load_encoder_adapters
+from unituner.artifacts.tensors import iter_tensors
 from unituner.config.restoration_inference import RestorationInferenceConfig
 from unituner.data.media.image import save_image
 from unituner.data.media.restoration import read_restoration_image
@@ -41,7 +42,10 @@ from unituner.models.qwen_image.transformer import QwenImageTransformer
 from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.qwen_image_2_1.restoration import restore_latents as restore_qwen21_latents
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
-from unituner.models.z_image.restoration import restore_latents
+from unituner.models.z_image.loading import load_z_image_vae
+from unituner.models.z_image.pixelhead import RestorationPixelHead
+from unituner.models.z_image.restoration import restoration_features, restore_latents
+from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import FLOAT_DTYPES
 
 
@@ -69,7 +73,12 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         if selected.type not in {"cpu", "cuda"}:
             raise ValueError("Restoration entry supports CPU and CUDA devices")
         sigma = _restoration_sigma(config)
-        vae = load_image_vae(Path(vae_path), family=config.model.family, device=torch.device("cpu"))
+        head_path = config.pixelhead_weights
+        vae = (
+            load_z_image_vae(Path(vae_path), encoder_only=True).eval().requires_grad_(False)
+            if head_path is not None
+            else load_image_vae(Path(vae_path), family=config.model.family, device=torch.device("cpu"))
+        )
         if isinstance(vae, QwenImageVAE) and vae.config.input_channels != 3:
             raise ValueError("Qwen restoration requires RGB vae")
         if family == ModelFamily.KREA2 and (
@@ -78,6 +87,8 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             raise ValueError("Krea2 restoration requires shared RGB Qwen vae with latent16/factor8")
         geometry = image_latent_geometry(vae)
         pixels, (width, height) = read_restoration_image(Path(config.input), granularity=geometry.restoration_alignment)
+        if head_path is not None and (width != height or width % 16 or width != (config.resolution or width)):
+            raise ValueError("PixelHead requires an already aligned square LQ at the configured resolution")
         caption = encode_caption(config, device=selected)
         try:
             vae.to(selected)
@@ -105,7 +116,16 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             torch.autocast(selected.type, enabled=spec.inference_precision == "bf16", dtype=torch.bfloat16),
             image_adapter(model, config.adapter),
         ):
-            if isinstance(model, FluxTransformer):
+            if head_path is not None:
+                if not isinstance(model, ZImageTransformer) or not isinstance(caption, Caption):
+                    raise ValueError("Restoration PixelHead requires Z-Image and Z-Image captions")
+                condition = Caption(
+                    caption.features.to(device=selected, dtype=low_latents.dtype),
+                    None if caption.mask is None else caption.mask.to(selected),
+                    caption.lengths,
+                )
+                features, restored = restoration_features(model, low_latents.to(selected), condition, sigma=sigma)
+            elif isinstance(model, FluxTransformer):
                 if not isinstance(caption, FluxTextFeatures):
                     raise ValueError("FLUX requires pooled CLIP and T5 features")
                 restored = restore_flux(
@@ -145,12 +165,18 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                     else restore_latents(model, low_latents.to(selected), condition, sigma=sigma)
                 ).cpu()
         del model
-        try:
-            vae.to(selected)
-            with torch.autocast(selected.type, enabled=False):
-                result = decode_restoration_latents(vae, restored.to(selected))[0, :, :height, :width].float().cpu()
-        finally:
-            vae.cpu()
+        if head_path is not None:
+            head = RestorationPixelHead(features.size(1), restored.size(1))
+            head.load_state_dict(dict(iter_tensors(Path(head_path))), strict=True)
+            head.to(selected).eval()
+            result = head(pixels.unsqueeze(0).to(selected), features, restored)[0].float().cpu()
+        else:
+            try:
+                vae.to(selected)
+                with torch.autocast(selected.type, enabled=False):
+                    result = decode_restoration_latents(vae, restored.to(selected))[0, :, :height, :width].float().cpu()
+            finally:
+                vae.cpu()
         save_image(result, Path(config.output))
         publish_result(
             {"restored": True, "width": width, "height": height},

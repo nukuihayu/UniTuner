@@ -13,6 +13,8 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
         paths.append(config.adapter.weights)
     if config.encoder_weights is not None:
         paths.append(config.encoder_weights)
+    if config.pixelhead_weights is not None:
+        paths.append(config.pixelhead_weights)
     recorded = []
     for path in paths:
         for shard in resolve_shards(Path(path)):

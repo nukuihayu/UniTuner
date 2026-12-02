@@ -93,6 +93,7 @@ def load_z_image_vae(
     config: ZImageVAEConfig | None = None,
     device: torch.device = _CPU,
     source_format: Literal["auto", "native", "comfyui"] = "auto",
+    encoder_only: bool = False,
 ) -> ZImageVAE:
     """Load exact native/Diffusers-layout VAE weights as owned FP32 parameters.
 
@@ -110,9 +111,13 @@ def load_z_image_vae(
     elif embedded is not None and embedded != config:
         raise ValueError("Explicit topology differs from Z-Image vae artifact metadata")
     with torch.device("meta"):
-        vae = ZImageVAE(config)
+        vae = ZImageVAE(config, encoder_only=encoder_only)
     expected = vae.state_dict()
-    tensors = dict(iter_tensors(path))
+    tensors = {
+        key: value
+        for key, value in iter_tensors(path)
+        if not encoder_only or key.removeprefix("vae.").startswith(("encoder.", "quant_conv."))
+    }
     if source_format == "auto":
         if tensors and all(key.startswith("vae.") for key in tensors):
             tensors = {key.removeprefix("vae."): value for key, value in tensors.items()}

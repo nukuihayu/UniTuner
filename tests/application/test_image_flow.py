@@ -889,3 +889,84 @@ cache_directory="{(root / "repa").as_posix()}"
     assert main_with_local_tokenizers(["train", str(training), "--resume", str(checkpoint)]) == 0
     for name in ("weights/model.safetensors", "resume/model.state-00000003.safetensors"):
         assert (root / "run" / name).read_bytes() == (root / "resumed" / name).read_bytes()
+
+
+def test_pixelhead_restoration_training_resume_and_inference(image_assets, monkeypatch):
+    """Run the same-size path through training, publication, resume and restore."""
+    from unituner.artifacts.tensors import TensorReader
+    from unituner.config.loading import load_training_config
+    from unituner.config.restoration_inference import RestorationInferenceConfig
+    from unituner.inference.restoration.run import run as restore
+
+    training, _ = image_assets
+    root = training.parent
+    for name in ("a.png", "b.png"):
+        image = Image.new("RGB", (32, 32), color=(83, 127, 173))
+        image.save(root / "images" / name)
+    original_model = (root / "model.safetensors").read_bytes()
+
+    def fail_decode(*args, **kwargs):
+        pytest.fail("PixelHead must not call the VAE decoder")
+
+    monkeypatch.setattr(ZImageVAE, "decode", fail_decode)
+    content = training.read_text().replace(
+        "[dataset.groups.main]",
+        f'[dataset.groups.main]\nkind = "restoration"\nlow_quality_source = "{root.as_posix()}/images"',
+    )
+    content = content.replace("resolution = [32,16]", "resolution = [32,32]")
+    content = content.replace("batch_size = 2", "batch_size = 1").replace(
+        "accumulation_steps = 2", "accumulation_steps = 1"
+    )
+    content = content.replace("[output]", "[output]\nsave_every_updates = 1")
+    content += """
+[method]
+kind = "restoration"
+[method.restoration]
+pixelhead = true
+midtimestep = 121
+encoder_rank = 0
+posterior = "mean"
+[losses]
+lrr = 0.0
+dv3d = 0.0
+gan = 0.0
+[preview]
+at_start = true
+every_updates = 1
+num_images = 1
+"""
+    training.write_text(content)
+    assert main_with_local_tokenizers(["cache", str(training)]) == 0
+    assert main_with_local_tokenizers(["train", str(training)]) == 0
+    artifact = root / "run/weights/model.safetensors"
+    with TensorReader(artifact) as reader:
+        assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
+        assert reader.metadata()["unituner.restoration.head"] == "z-image-pixelhead-v1"
+        assert reader.read("refiner.output.weight").count_nonzero() > 0
+    assert len(list((root / "run/previews").glob("*.png"))) == 3
+    assert (root / "model.safetensors").read_bytes() == original_model
+    training.write_text(content.replace((root / "run").as_posix(), (root / "resumed").as_posix()))
+    assert (
+        main_with_local_tokenizers(
+            ["train", str(training), "--resume", str(root / "run/resume/model.state-00000001.safetensors")]
+        )
+        == 0
+    )
+    expected = dict(iter_tensors(artifact))
+    actual = dict(iter_tensors(root / "resumed/weights/model.safetensors"))
+    for name, value in expected.items():
+        torch.testing.assert_close(actual[name], value)
+    model = load_training_config(training).model
+    model = model.model_copy(update={"text": local_text_config(root / "text", base=model.text)})
+    config = RestorationInferenceConfig(
+        model=model,
+        input=str(root / "images/a.png"),
+        output=str(root / "restored.png"),
+        pixelhead_weights=str(artifact),
+        resolution=32,
+    )
+    assert restore(config, device="cpu") == 0
+    with Image.open(root / "restored.png") as result:
+        assert result.size == (32, 32)
+    with pytest.raises(ValueError, match="already aligned square LQ"):
+        restore(config.model_copy(update={"resolution": 64}), device="cpu")
