@@ -35,7 +35,7 @@ def weights_path(
     update: int | None = None,
     encoder: bool = False,
     expert: Literal["low", "high"] = "low",
-    restoration: Literal["pixelhead", "adapter"] | None = None,
+    restoration: Literal["pixelhead", "srcnet", "adapter"] | None = None,
 ) -> Path:
     """Locate consumer weights independently of exact training continuation files."""
     suffix = "" if update is None else f"-{update:08d}"
@@ -57,11 +57,16 @@ def resume_path(config: TrainingConfig, update: int) -> Path:
 def required_weight_paths(config: TrainingConfig, *, update: int | None = None) -> list[Path]:
     """List required consumer exports in their publication order."""
     options = config.method.restoration
-    if options is not None and options.uses_pixelhead:
+    head = (
+        "srcnet" if config.uses_vae_srcnet else "pixelhead" if options is not None and options.uses_pixelhead else None
+    )
+    if head is not None:
         paths = []
         if config.train.adapter is not None:
             paths.append(weights_path(config, update=update, restoration="adapter"))
-        paths.append(weights_path(config, update=update, restoration="pixelhead"))
+        elif config.uses_vae_srcnet:
+            paths.append(weights_path(config, update=update))
+        paths.append(weights_path(config, update=update, restoration=head))
         return paths
     paths = [weights_path(config, update=update)]
     if config.wan_experts is not None:
@@ -99,7 +104,7 @@ def prune_checkpoints(config: TrainingConfig) -> None:
         (
             "weights",
             config.output.max_weight_checkpoints,
-            rf"{name}-(\d{{8,}})(?:\.(?:encoder|high_noise|pixelhead|adapter|dit))?\.safetensors",
+            rf"{name}-(\d{{8,}})(?:\.(?:encoder|high_noise|pixelhead|srcnet|adapter|dit))?\.safetensors",
         ),
     ):
         directory = root / section
@@ -130,7 +135,7 @@ def prepare_training_output(config: TrainingConfig, *, resume: Path | None = Non
     if fixed and resume is None:
         # Match literal filenames, never interpret the user-supplied name as a glob.
         # Include legacy PixelHead exports when starting a fresh run in the same directory.
-        components = ["encoder", "pixelhead", "adapter", "dit"]
+        components = ["encoder", "pixelhead", "srcnet", "adapter", "dit"]
         if config.wan_experts is not None:
             components.append("high_noise")
         known_latest = {f"{config.output.name}.{component}.safetensors" for component in components}

@@ -1031,6 +1031,29 @@ num_images = 1
         )
         training.write_text(vae_training)
         assert main_with_local_tokenizers(["train", str(training)]) == 0
-        assert (root / "vae-run/weights/model.safetensors").is_file()
+        vae_adapter = root / "vae-run/weights/model.adapter.safetensors"
+        vae_head = root / "vae-run/weights/model.srcnet.safetensors"
+        assert vae_adapter.is_file()
         assert not (root / "vae-run/weights/model.pixelhead.safetensors").exists()
         assert len(decoder_calls) > 1
+        with TensorReader(vae_head) as reader:
+            assert reader.metadata()["unituner.restoration.head"] == "z-image-vae-srcnet-v1"
+            assert reader.read("refiner.output.weight").count_nonzero() > 0
+        vae_resumed = root / "vae-resumed"
+        training.write_text(vae_training.replace((root / "vae-run").as_posix(), vae_resumed.as_posix()))
+        assert (
+            main_with_local_tokenizers(
+                ["train", str(training), "--resume", str(root / "vae-run/resume/model.state-00000001.safetensors")]
+            )
+            == 0
+        )
+        assert (vae_resumed / "weights/model.srcnet.safetensors").read_bytes() == vae_head.read_bytes()
+        assert adapter is not None
+        vae_config = vae_config.model_copy(update={"adapter": adapter.model_copy(update={"weights": str(vae_adapter)})})
+        assert restore(vae_config, device="cpu") == 0
+        baseline = (root / "restored.png").read_bytes()
+        refined = vae_config.model_copy(update={"srcnet_weights": str(vae_head)})
+        assert restore(refined, device="cpu") == 0
+        assert (root / "restored.png").read_bytes() != baseline
+        with Image.open(root / "restored.png") as result:
+            assert result.size == (32, 32)

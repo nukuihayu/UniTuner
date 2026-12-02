@@ -82,6 +82,9 @@ def build_resume_identity(
             values["ms_ssim_policy"] = "rgb/fp32/valid-gaussian11-sigma1.5/5-scales/parity-pool/floor1e-6/1"
         restoration = values["method"]["restoration"]
         restoration.pop("decoder", None)
+        restoration.pop("srcnet", None)
+        if config.uses_vae_srcnet:
+            restoration["vae_srcnet"] = "z-image-vae-srcnet-v1"
         if config.method.restoration is not None and config.method.restoration.uses_pixelhead:
             restoration["pixelhead"] = True
         else:

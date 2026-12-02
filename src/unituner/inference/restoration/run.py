@@ -43,7 +43,7 @@ from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.qwen_image_2_1.restoration import restore_latents as restore_qwen21_latents
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import RestorationPixelHead
+from unituner.models.z_image.pixelhead import RestorationPixelHead, VaeSRCnet
 from unituner.models.z_image.restoration import restoration_features, restore_latents
 from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import FLOAT_DTYPES
@@ -176,7 +176,13 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             try:
                 vae.to(selected)
                 with torch.autocast(selected.type, enabled=False):
-                    result = decode_restoration_latents(vae, restored.to(selected))[0, :, :height, :width].float().cpu()
+                    decoded = decode_restoration_latents(vae, restored.to(selected))
+                    if config.vae_srcnet_weights is not None:
+                        srcnet = VaeSRCnet()
+                        srcnet.load_state_dict(dict(iter_tensors(Path(config.vae_srcnet_weights))), strict=True)
+                        vae.cpu()
+                        decoded = srcnet.to(selected).eval()(decoded, pixels.unsqueeze(0).to(selected))
+                    result = decoded[0, :, :height, :width].float().cpu()
             finally:
                 vae.cpu()
         save_image(result, Path(config.output))

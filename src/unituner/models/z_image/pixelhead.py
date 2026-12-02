@@ -62,6 +62,28 @@ class SRCnet(nn.Module):
         return self.output(self.decoder_half(self.up_half(x) + half_skip))
 
 
+class VaeSRCnet(nn.Module):
+    """Refine decoded RGB using the same SRCnet topology and aligned LQ pixels."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.half_projection = nn.Conv2d(12, 32, 3, padding=1)
+        self.quarter_projection = nn.Conv2d(48, 64, 3, padding=1)
+        self.lq_projection = nn.Conv2d(48, 64, 3, padding=1)
+        self.refiner = SRCnet()
+
+    def forward(self, decoded: Tensor, low: Tensor) -> Tensor:
+        if decoded.shape != low.shape or any(size % 8 for size in decoded.shape[-2:]):
+            raise ValueError("VAE SRCnet requires aligned decoded/LQ tensors with dimensions divisible by 8")
+        dtype = self.half_projection.weight.dtype
+        base = F.pixel_unshuffle(decoded.to(dtype), 2)
+        half = self.half_projection(base)
+        quarter = self.quarter_projection(F.pixel_unshuffle(base, 2))
+        lq = self.lq_projection(F.pixel_unshuffle(low.to(dtype), 4))
+        residual = self.refiner(base, half, quarter, lq)
+        return decoded + F.pixel_shuffle(residual, 2).to(decoded.dtype)
+
+
 class RestorationPixelHead(nn.Module):
     """Read pre-head tokens and restore a same-size RGB image without a VAE decoder."""
 

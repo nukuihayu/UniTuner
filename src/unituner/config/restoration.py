@@ -38,6 +38,9 @@ class RestorationConfig(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     pixelhead: bool = False
     decoder: Literal["vae", "pixelhead"] | None = None
+    srcnet: bool | None = Field(
+        default=None, description="Refine the Z-Image VAE output, enabled by explicit decoder=vae"
+    )
     midtimestep: int = Field(default=244, ge=1, le=998)
     sigma: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
     calibrate: bool = False

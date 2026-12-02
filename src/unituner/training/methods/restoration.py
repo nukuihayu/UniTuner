@@ -28,7 +28,7 @@ from unituner.models.image import model_latent_channels
 from unituner.models.krea2.conditioning import Krea2TextFeatures, batch_text
 from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import RestorationPixelHead
+from unituner.models.z_image.pixelhead import RestorationPixelHead, VaeSRCnet
 from unituner.models.z_image.restoration import restoration_features
 from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import compute_context
@@ -62,6 +62,7 @@ class RestorationMethod:
     """
 
     pixelhead: RestorationPixelHead | None = None
+    srcnet: VaeSRCnet | None = None
 
     def __init__(
         self,
@@ -112,6 +113,8 @@ class RestorationMethod:
             self.pixelhead = RestorationPixelHead(binding.model.config.dim, binding.model.config.in_channels).to(device)
         else:
             self.vae = load_image_vae(Path(config.model.vae), family=config.model.family, device=device)
+        if config.uses_vae_srcnet:
+            self.srcnet = VaeSRCnet().to(device)
         status("[train] Restoration VAE loaded; installing encoder adapters")
         self.vae.compute_precision = self.compute_precision
         self.posterior: Literal["mean", "sample"] = restoration_posterior(config.model.family, options.posterior)
@@ -143,6 +146,8 @@ class RestorationMethod:
         self.modules: dict[str, nn.Module] = {"restoration": self.state}
         if self.pixelhead is not None:
             self.modules["pixelhead"] = self.pixelhead
+        if self.srcnet is not None:
+            self.modules["srcnet"] = self.srcnet
         if self.encoder is not None:
             self.modules["encoder"] = self.encoder
         self.perceptual: DinoPerceptualLoss | None = None
@@ -203,7 +208,8 @@ class RestorationMethod:
     ) -> Tensor:
         """Share the restoration graph between training and previews."""
         if self.pixelhead is None:
-            return self.decode(self.restore(low_latents, captions))
+            decoded = self.decode(self.restore(low_latents, captions))
+            return decoded if self.srcnet is None else self.srcnet(decoded, low)
         if not isinstance(self.binding.model, ZImageTransformer) or not isinstance(captions, Caption):
             raise ValueError("Restoration PixelHead requires Z-Image captions and denoiser")
         features, restored = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
