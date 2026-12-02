@@ -943,19 +943,22 @@ num_images = 1
     training.write_text(content)
     assert main_with_local_tokenizers(["cache", str(training)]) == 0
     assert main_with_local_tokenizers(["train", str(training)]) == 0
-    artifact = root / "run/weights/model.safetensors"
+    artifact = root / "run/weights/model.pixelhead.safetensors"
+    assert not (root / "run/weights/model.safetensors").exists()
     with TensorReader(artifact) as reader:
         assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
         assert reader.metadata()["unituner.restoration.head"] == "z-image-pixelhead-v1"
         assert reader.read("refiner.output.weight").count_nonzero() > 0
-    first_artifact = root / "run/weights/model-00000001.safetensors"
+        assert not any("lora_" in key for key in reader.keys())
+    first_artifact = root / "run/weights/model-00000001.pixelhead.safetensors"
     with TensorReader(first_artifact) as first, TensorReader(artifact) as last:
         assert not torch.equal(first.read("token_projection.weight"), last.read("token_projection.weight"))
-    dit_artifact = root / "run/weights/model.dit.safetensors"
+    dit_artifact = root / "run/weights/model.adapter.safetensors"
     if joint_lora:
         with TensorReader(dit_artifact) as reader:
             assert reader.metadata()["unituner.restoration.pixelhead_joint"] == "dit-adapter"
             assert any(reader.read(key).count_nonzero() for key in reader.keys() if key.endswith("lora_up.weight"))
+            assert "refiner.output.weight" not in reader.keys()
     else:
         assert not dit_artifact.exists()
     assert len(list((root / "run/previews").glob("*.png"))) == 3
@@ -968,13 +971,13 @@ num_images = 1
         == 0
     )
     expected = dict(iter_tensors(artifact))
-    actual = dict(iter_tensors(root / "resumed/weights/model.safetensors"))
+    actual = dict(iter_tensors(root / "resumed/weights/model.pixelhead.safetensors"))
     for name, value in expected.items():
         torch.testing.assert_close(actual[name], value)
     trained = load_training_config(training)
     adapter = None
     if joint_lora:
-        resumed_dit = root / "resumed/weights/model.dit.safetensors"
+        resumed_dit = root / "resumed/weights/model.adapter.safetensors"
         assert dit_artifact.read_bytes() == resumed_dit.read_bytes()
         assert trained.train.adapter is not None
         adapter = GenerationAdapterConfig(weights=str(dit_artifact), config=trained.train.adapter)
@@ -997,7 +1000,7 @@ num_images = 1
         with pytest.raises(ValueError, match="matching DiT adapter from the same update"):
             restore(config.model_copy(update={"adapter": None}), device="cpu")
         previous_adapter = adapter.model_copy(
-            update={"weights": str(root / "run/weights/model-00000001.dit.safetensors")}
+            update={"weights": str(root / "run/weights/model-00000001.adapter.safetensors")}
         )
         with pytest.raises(ValueError, match="matching DiT adapter from the same update"):
             restore(config.model_copy(update={"adapter": previous_adapter}), device="cpu")

@@ -53,7 +53,7 @@ from unituner.training.losses.wavelet import WaveletLoss
 from unituner.training.methods.restoration import RestorationMethod
 from unituner.training.objectives import align_steps, install_objectives
 from unituner.training.optimizers.adamw import create_adamw
-from unituner.training.output import publish_latest_weights, weights_path
+from unituner.training.output import publish_latest_weights, required_weight_paths, weights_path
 from unituner.training.parameters import ParameterGroup, ParameterInstallation
 from unituner.training.session import TrainingSession
 from unituner.training.timesteps import sample_sigmas, training_sigma_grid
@@ -527,7 +527,8 @@ def train(
 
         def write_weights(update: int) -> Path:
             """Export inference weights and the separate restoration encoder."""
-            artifact = weights_path(config, update=update)
+            pixel_head = None if method is None else method.pixelhead
+            artifact = weights_path(config, update=update, restoration="pixelhead" if pixel_head is not None else None)
             method_metadata = (
                 {}
                 if method is None
@@ -550,7 +551,7 @@ def train(
                         else "0",
                     },
                 )
-            if method is not None and method.pixelhead is not None:
+            if pixel_head is not None:
                 if installation is not None:
                     method_metadata["unituner.restoration.pixelhead_joint"] = "dit-adapter"
                     publish_image_model(
@@ -558,12 +559,12 @@ def train(
                         model,
                         binding,
                         installation,
-                        weights_path(config, update=update, dit_adapter=True),
+                        weights_path(config, update=update, restoration="adapter"),
                         dtype=save_dtype,
                         metadata=method_metadata,
                     )
                 save_tensors(
-                    method.pixelhead.state_dict(),
+                    pixel_head.state_dict(),
                     artifact,
                     dtype=save_dtype,
                     metadata={**method_metadata, "unituner.restoration.head": "z-image-pixelhead-v1"},
@@ -596,8 +597,9 @@ def train(
             weights_writer=write_weights,
             preview_writer=preview if preview_writer is not None else None,
         )
-        artifact = weights_path(config)
-        if not artifact.is_file():
+        exports = required_weight_paths(config)
+        artifact = exports[-1]
+        if any(not path.is_file() for path in exports):
             write_weights(state.updates)
     status(f"[train] Complete; saved {artifact}", complete=True)
     return state
