@@ -30,7 +30,7 @@ from unituner.models.image import model_latent_channels
 from unituner.models.krea2.conditioning import Krea2TextFeatures, batch_text
 from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import VaeSRCnet
+from unituner.models.z_image.pixelhead import RestorationSRCnet
 from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import compute_context
 from unituner.progress import status
@@ -63,7 +63,7 @@ class RestorationMethod:
     """
 
     pixelhead: RestorationPixelHead | None = None
-    srcnet: VaeSRCnet | None = None
+    srcnet: RestorationSRCnet | None = None
 
     def __init__(
         self,
@@ -121,7 +121,7 @@ class RestorationMethod:
             model = binding.model
             if not isinstance(model, ZImageTransformer):
                 raise ValueError("VAE SRCnet requires Z-Image")
-            self.srcnet = VaeSRCnet(feature_width=model.config.dim).to(device)
+            self.srcnet = RestorationSRCnet(feature_width=model.config.dim).to(device)
         status("[train] Restoration VAE loaded; installing encoder adapters")
         self.vae.compute_precision = self.compute_precision
         self.posterior: Literal["mean", "sample"] = restoration_posterior(config.model.family, options.posterior)
@@ -218,7 +218,7 @@ class RestorationMethod:
             return self.decode(self.restore(low_latents, captions))
         features, restored = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
         if self.pixelhead is not None:
-            return self.pixelhead(features)
+            return self.pixelhead(features, low)
         assert self.srcnet is not None
         return self.srcnet(self.decode(restored), low, features)
 

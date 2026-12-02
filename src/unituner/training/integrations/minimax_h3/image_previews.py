@@ -71,6 +71,7 @@ class MiniMaxH3ImagePreviews:
                         record = read_image_record(pair.cache_directory, pair.caption, device=device)
                         encoded = encode_restoration_image(method.vae, low, posterior="mean")
                         generated = method.generate_pixels(
+                            low,
                             encoded,
                             record.text.unsqueeze(0),
                             record.token_tags.unsqueeze(0),

@@ -126,7 +126,7 @@ def test_native_restoration_gradients_and_three_updates(family, variant, mode):
         head = build_pixelhead(model, ModelFamily(family), factor).to(device)
         assert head.head.out_features == 768
         pixels = low.new_zeros((low.shape[0], 3, low.shape[-2] * factor, low.shape[-1] * factor))
-        output = head(features)
+        output = head(features, pixels)
         assert output.shape == pixels.shape
         output.square().mean().backward()
         assert head.head.weight.grad is not None

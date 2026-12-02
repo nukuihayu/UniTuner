@@ -24,6 +24,7 @@ from unituner.models.qwen_image.restoration import restore_latents as restore_qw
 from unituner.models.qwen_image.transformer import QwenImageTransformer
 from unituner.models.qwen_image_2_1.restoration import restore_latents as restore_qwen21
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
+from unituner.models.z_image.pixelhead import RestorationSRCnet
 from unituner.models.z_image.restoration import restore_latents as restore_z_image
 from unituner.models.z_image.transformer import ZImageTransformer
 
@@ -60,11 +61,12 @@ class RestorationPixelHead(nn.Module):
         super().__init__()
         self.pixel_stride = pixel_stride
         self.head = nn.Linear(feature_width, 3 * pixel_stride**2)
+        self.srcnet = RestorationSRCnet(feature_width=feature_width)
 
-    def forward(self, features: Tensor) -> Tensor:
+    def forward(self, features: Tensor, low: Tensor) -> Tensor:
         patches = self.head(features.movedim(1, -1).to(self.head.weight.dtype))
         oklab = F.pixel_shuffle(patches.movedim(-1, 1), self.pixel_stride)
-        return _oklab_to_srgb(oklab)
+        return self.srcnet(_oklab_to_srgb(oklab), low, features)
 
 
 def latent_patch(model: ImageModel) -> int:

@@ -949,8 +949,9 @@ num_images = 1
     assert not (root / "run/weights/model.safetensors").exists()
     with TensorReader(artifact) as reader:
         assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
-        assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-dwd-v1"
+        assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-dwd-srcnet-v2"
         assert reader.read("head.weight").count_nonzero() > 0
+        assert reader.read("srcnet.refiner.detail.residual.weight").count_nonzero() > 0
         assert not any("lora_" in key for key in reader.keys())
     first_artifact = root / "run/weights/model-00000001.pixelhead.safetensors"
     with TensorReader(first_artifact) as first, TensorReader(artifact) as last:

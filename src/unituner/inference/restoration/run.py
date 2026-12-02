@@ -45,7 +45,7 @@ from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.qwen_image_2_1.restoration import restore_latents as restore_qwen21_latents
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import VaeSRCnet
+from unituner.models.z_image.pixelhead import RestorationSRCnet
 from unituner.models.z_image.restoration import restore_latents
 from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import FLOAT_DTYPES
@@ -131,7 +131,7 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                 architecture = reader.metadata().get("unituner.restoration.head", VAE_SRCNET_ARCHITECTURE)
             if architecture != VAE_SRCNET_ARCHITECTURE:
                 raise ValueError(f"SRCnet weights use {architecture}; expected {VAE_SRCNET_ARCHITECTURE}")
-            srcnet = VaeSRCnet(feature_width=model.config.dim)
+            srcnet = RestorationSRCnet(feature_width=model.config.dim)
             srcnet.load_state_dict(dict(iter_tensors(srcnet_path)), strict=True)
         features = None
         with (
@@ -195,7 +195,7 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             del model
             head.load_state_dict(dict(iter_tensors(Path(head_path))), strict=True)
             head.to(selected).eval()
-            result = head(features)[0, :, :height, :width].float().cpu()
+            result = head(features, pixels.unsqueeze(0).to(selected))[0, :, :height, :width].float().cpu()
         else:
             del model
             try:

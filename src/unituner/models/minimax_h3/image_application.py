@@ -114,7 +114,7 @@ def restore(config: RestorationInferenceConfig, *, device: str) -> int:
                 head = RestorationPixelHead(model.config.hidden_size, 32).to(selected).eval()
                 head.load_state_dict(dict(iter_tensors(path)), strict=True)
                 features = binding.restoration_features(low, text, tags, sigma=sigma, references=references)
-                decoded = head(features)
+                decoded = head(features, pixels.unsqueeze(0).to(selected))
             else:
                 result = binding.restore(low, text, tags, sigma=sigma, references=references)
                 decoded = vae.decode(result)[:, :, 0]

@@ -141,11 +141,13 @@ class MiniMaxH3ImageRestoration:
             )
         self.state.get_buffer("sigma").fill_(estimate.sigma)
 
-    def generate_pixels(self, low: Tensor, text: Tensor, tags: Tensor, references: tuple[Tensor, ...]) -> Tensor:
+    def generate_pixels(
+        self, low_rgb: Tensor, low: Tensor, text: Tensor, tags: Tensor, references: tuple[Tensor, ...]
+    ) -> Tensor:
         """Render from the same native restoration evaluation in training and previews."""
         if self.pixelhead is not None:
             features = self.binding.restoration_features(low, text, tags, sigma=self.sigma, references=references)
-            return self.pixelhead(features)
+            return self.pixelhead(features, low_rgb)
         restored = self.binding.restore(low, text, tags, sigma=self.sigma, references=references)
         return self.vae.decode(restored)[:, :, 0].float()
 
@@ -165,7 +167,7 @@ class MiniMaxH3ImageRestoration:
         text = record.text.unsqueeze(0)
         tags = record.token_tags.unsqueeze(0)
         references = tuple(value.unsqueeze(0) for value in record.references)
-        generated = self.generate_pixels(low_latents, text, tags, references)
+        generated = self.generate_pixels(low, low_latents, text, tags, references)
         logits = None
         if self.discriminator is not None:
             with frozen_discriminator(self.discriminator):

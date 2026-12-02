@@ -1,4 +1,4 @@
-"""Refine Z-Image VAE reconstructions against aligned LQ pixels."""
+"""Refine restoration RGB reconstructions against aligned LQ pixels."""
 
 from itertools import pairwise
 
@@ -100,8 +100,8 @@ class SRCnet(nn.Module):
         return self.output(x) + detail
 
 
-class VaeSRCnet(nn.Module):
-    """Refine decoded RGB with aligned LQ pixels and native DiT image features."""
+class RestorationSRCnet(nn.Module):
+    """Refine base RGB with aligned LQ pixels and native DiT image features."""
 
     def __init__(self, *, feature_width: int) -> None:
         super().__init__()
@@ -111,7 +111,7 @@ class VaeSRCnet(nn.Module):
 
     def forward(self, decoded: Tensor, low: Tensor, features: Tensor) -> Tensor:
         if decoded.shape != low.shape or decoded.ndim != 4 or decoded.shape[1] != 3:
-            raise ValueError("VAE SRCnet requires aligned RGB decoded/LQ tensors")
+            raise ValueError("SRCnet requires aligned RGB decoded/LQ tensors")
         dtype = self.refiner.stem.weight.dtype
         height, width = decoded.shape[-2:]
         pad = (0, -width % 16, 0, -height % 16)

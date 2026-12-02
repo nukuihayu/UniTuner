@@ -74,7 +74,7 @@ def test_native_video_vae_latent_layout(family):
     head = build_pixelhead(model, family, factor)
     assert head.head.out_features == 768
     pixels = torch.rand(1, 3, 32, 48)
-    output = head(features)
+    output = head(features, pixels)
     assert output.shape == pixels.shape
     output.square().mean().backward()
     assert head.head.weight.grad is not None
