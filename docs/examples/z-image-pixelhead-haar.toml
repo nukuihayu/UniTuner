@@ -27,6 +27,8 @@ cache_directory = "/root/autodl-tmp/datasets/unituner/div2k_train/cache"
 enabled = true
 scale = 4.0
 upstream_rotation = false
+omgsr_final_sinc = true
+final_sinc_probability = 0.8
 
 [dataset.groups.div8k_train]
 kind = "restoration"
@@ -37,6 +39,8 @@ cache_directory = "/root/autodl-tmp/datasets/unituner/div8k_train/cache"
 enabled = true
 scale = 4.0
 upstream_rotation = false
+omgsr_final_sinc = true
+final_sinc_probability = 0.8
 
 [dataset.groups.flickr2k_train]
 kind = "restoration"
@@ -47,6 +51,8 @@ cache_directory = "/root/autodl-tmp/datasets/unituner/flickr2k_train/cache"
 enabled = true
 scale = 4.0
 upstream_rotation = false
+omgsr_final_sinc = true
+final_sinc_probability = 0.8
 
 [method]
 kind = "restoration"
@@ -103,9 +109,9 @@ compile = true
 cuda_allow_tf32 = true
 
 [output]
-directory = "/root/autodl-tmp/output/omgsr_pixelhead_v3_haar_1024"
+directory = "/root/autodl-tmp/output/omgsr_pixelhead_v3_haar_sinc_1024"
 name = "omgsr_pixelhead"
-tensorboard = "/root/autodl-tmp/output/omgsr_pixelhead_v3_haar_1024/tensorboard"
+tensorboard = "/root/autodl-tmp/output/omgsr_pixelhead_v3_haar_sinc_1024/tensorboard"
 save_every_updates = 1000
 max_resume_checkpoints = 1
 save_precision = "bf16"

@@ -24,6 +24,7 @@ from unituner.data.degradation.pipeline import (
     _resize,
     _resize_scale,
     _sample_scale,
+    _sinc_kernel,
     add_noise,
     degrade_image,
     degrade_pair,
@@ -719,3 +720,26 @@ def test_random_plus_patch_crops_after_full_image_jpeg(tmp_path, flip_probabilit
         expected_low, expected_high = expected_low.flip(-1), expected_high.flip(-1)
     assert torch.equal(low, expected_low * 2 - 1)
     assert torch.equal(high, expected_high * 2 - 1)
+
+
+def test_omgsr_final_sinc_preserves_aligned_frequency_response():
+    def mean_response(grid_ratio):
+        gains = []
+        periods = np.array([3.0, 4.0, 6.0])
+        for seed in range(128):
+            kernel = _sinc_kernel(np.random.default_rng(seed), grid_ratio=grid_ratio)
+            assert kernel.sum() == pytest.approx(1.0)
+            axis = np.arange(kernel.shape[1]) - kernel.shape[1] // 2
+            gains.append(abs(kernel.sum(axis=0) @ np.cos(2 * np.pi * grid_ratio * axis[:, None] / periods)))
+        return np.mean(gains, axis=0)
+
+    np.testing.assert_allclose(mean_response(0.5), mean_response(1.0), atol=0.025, rtol=0)
+
+    high = torch.full((3, 64, 96), 0.5)
+    config = DegradationConfig(enabled=True, scale=4.0, omgsr_final_sinc=True, final_sinc_probability=1.0)
+    trace = []
+    result = degrade_image(high, config, 49, trace=trace)
+    assert result.shape == high.shape and torch.isfinite(result).all()
+    final = next(entry for entry in trace if entry["op"] == "final_sinc")
+    assert final["shape"] == [16, 24]
+    assert len(final["kernel"]) in range(21, 82, 4)

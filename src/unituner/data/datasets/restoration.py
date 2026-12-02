@@ -135,7 +135,10 @@ def index_restoration_pairs(
         finally:
             results.close()
 
-    revision = 7 if degradation is not None and degradation.upstream_rotation else 3
+    if degradation is not None and degradation.omgsr_final_sinc:
+        revision = 8
+    else:
+        revision = 7 if degradation is not None and degradation.upstream_rotation else 3
     digest = canonical_sequence_sha256(
         records(),
         field="entries",

@@ -199,6 +199,11 @@ class DegradationConfig(DistributionConfig, frozen=True):
     first: StageConfig = Field(default_factory=StageConfig)
     second: SecondStageConfig = Field(default_factory=SecondStageConfig)
     final_sinc_probability: Probability = 0.7
+    omgsr_final_sinc: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Match OMGSR's final sinc response on the aligned image at the configured degradation scale",
+    )
     gray_probability: Probability = 0.0
     color_jitter_probability: Probability = 0.0
     brightness: Range = (0.5, 1.5)

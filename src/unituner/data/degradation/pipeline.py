@@ -96,11 +96,22 @@ def sinc_kernel(size: int, cutoff: float) -> Pixels:
     return (kernel / kernel.sum()).float().numpy()
 
 
-def _sinc_kernel(rng: np.random.Generator, *, stage: bool = False, profile: KernelProfile | None = None) -> Pixels:
+def _sinc_kernel(
+    rng: np.random.Generator,
+    *,
+    stage: bool = False,
+    profile: KernelProfile | None = None,
+    grid_ratio: float = 1.0,
+) -> Pixels:
     sizes, support, threshold = _kernel_profile() if profile is None else profile
     size = int(rng.choice(sizes))
     minimum = math.pi / (5 if stage and size >= threshold else 3)
-    return _pad_kernel(sinc_kernel(size, float(rng.uniform(minimum, math.pi))), support)
+    cutoff = float(rng.uniform(minimum, math.pi))
+    if grid_ratio != 1.0:
+        # Keep the footprint and cutoff in aligned-image units when the LQ grid changes.
+        radius = max(1, round((size // 2) / grid_ratio))
+        return sinc_kernel(2 * radius + 1, min(cutoff * grid_ratio, math.pi))
+    return _pad_kernel(sinc_kernel(size, cutoff), support)
 
 
 def _sample(bounds: tuple[float, float], rng: np.random.Generator) -> float:
@@ -549,7 +560,8 @@ def degrade_pair(
     height, width = image.shape[:2]
     upstream = settings.upstream_rotation
     first, second = _upstream_stages() if upstream else (settings.first, settings.second)
-    scale = (4.0 if (height, width) == (512, 512) else 8.0) if upstream else _sample_scale(settings.scale, streams[12])
+    upstream_scale = 4.0 if (height, width) == (512, 512) else 8.0
+    scale = upstream_scale if upstream else _sample_scale(settings.scale, streams[12])
     target = (max(1, int(height / scale)), max(1, int(width / scale)))
     profile = _kernel_profile(512 if (height, width) == (512, 512) else 1024)
 
@@ -611,14 +623,22 @@ def degrade_pair(
 
     sinc_rng = streams[8]
     final_sinc_probability = 0.8 if upstream else settings.final_sinc_probability
-    final_kernel = _sinc_kernel(sinc_rng, profile=profile) if sinc_rng.random() < final_sinc_probability else None
+    grid_ratio = scale / upstream_scale if settings.omgsr_final_sinc else 1.0
+    final_kernel = (
+        _sinc_kernel(sinc_rng, profile=profile, grid_ratio=grid_ratio)
+        if sinc_rng.random() < final_sinc_probability
+        else None
+    )
 
     def delivery(value: Pixels) -> Pixels:
         value = _resize(value, *target, streams[9], upstream=upstream)
         record("delivery_resize", value)
         if final_kernel is not None:
             record("final_sinc", value, kernel=final_kernel.tolist())
-            value = _filter(value, final_kernel)
+            if grid_ratio == 1.0:
+                value = _filter(value, final_kernel)
+            else:
+                value = cv2.filter2D(value, -1, final_kernel, borderType=cv2.BORDER_REFLECT_101)
         return value
 
     if upstream:
