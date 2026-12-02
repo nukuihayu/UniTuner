@@ -13,8 +13,9 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
         paths.append(config.adapter.weights)
     if config.encoder_weights is not None:
         paths.append(config.encoder_weights)
-    if config.pixelhead_weights is not None:
-        paths.append(config.pixelhead_weights)
+    head_path = config.pixelhead_weights if config.uses_pixelhead else None
+    if head_path is not None:
+        paths.append(head_path)
     recorded = []
     joint: dict[str, tuple[str | None, str | None]] = {}
     for path in dict.fromkeys(paths):
@@ -34,7 +35,6 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
                 if not math.isfinite(sigma) or not 0 < sigma < 1:
                     raise ValueError("Restoration artifact sigma must be finite and strictly inside (0,1)")
                 recorded.append(sigma)
-    head_path = config.pixelhead_weights
     if head_path is not None and head_path in joint:
         adapter_path = None if config.adapter is None else config.adapter.weights
         if adapter_path is None or joint.get(adapter_path) != joint[head_path]:

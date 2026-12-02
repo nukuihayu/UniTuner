@@ -110,7 +110,7 @@ def train(
     config = resolve_training_precision(config)
     execution = config.execution
     restoration = config.method.kind == "restoration"
-    pixelhead = config.method.restoration is not None and config.method.restoration.pixelhead
+    pixelhead = config.method.restoration is not None and config.method.restoration.uses_pixelhead
     spec = image_family_spec(config.model.family)
     if config.model.family not in IMAGE_FAMILIES or any(
         data.kind != ("restoration" if restoration else "image") for data in config.dataset.groups.values()

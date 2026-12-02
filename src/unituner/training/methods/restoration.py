@@ -104,7 +104,7 @@ class RestorationMethod:
         self.phase_cycles = options.phase_cycles
         self.phase_epsilon = options.phase_epsilon
         status(f"[train] Loading restoration VAE: {config.model.vae}")
-        if options.pixelhead:
+        if options.uses_pixelhead:
             if not isinstance(binding.model, ZImageTransformer):
                 raise ValueError("Restoration PixelHead requires Z-Image")
             self.vae = load_z_image_vae(Path(config.model.vae), device=device, encoder_only=True)

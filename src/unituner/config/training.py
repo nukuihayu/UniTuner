@@ -48,7 +48,7 @@ class TrainingConfig(BaseModel):
                 "Restoration data groups must share one calibrated resolution",
                 "Set every restoration group to the same resolution used for calibration.",
             )
-        if self.method.restoration is not None and self.method.restoration.pixelhead:
+        if self.method.restoration is not None and self.method.restoration.uses_pixelhead:
             if self.model.family != ModelFamily.Z_IMAGE:
                 raise ValueError("Restoration PixelHead requires Z-Image")
             if self.train.adapter is None and (self.train.include_layers or self.train.exclude_layers):

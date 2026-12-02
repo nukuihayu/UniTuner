@@ -73,7 +73,7 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         if selected.type not in {"cpu", "cuda"}:
             raise ValueError("Restoration entry supports CPU and CUDA devices")
         sigma = _restoration_sigma(config)
-        head_path = config.pixelhead_weights
+        head_path = config.pixelhead_weights if config.uses_pixelhead else None
         vae = (
             load_z_image_vae(Path(vae_path), encoder_only=True).eval().requires_grad_(False)
             if head_path is not None
@@ -89,6 +89,8 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         pixels, (width, height) = read_restoration_image(Path(config.input), granularity=geometry.restoration_alignment)
         if head_path is not None and (width != height or width % 16 or width != (config.resolution or width)):
             raise ValueError("PixelHead requires an already aligned square LQ at the configured resolution")
+        if config.resolution is not None and (width, height) != (config.resolution, config.resolution):
+            raise ValueError("LQ dimensions do not match the configured restoration resolution")
         caption = encode_caption(config, device=selected)
         try:
             vae.to(selected)

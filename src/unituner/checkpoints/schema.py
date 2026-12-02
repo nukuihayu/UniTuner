@@ -80,8 +80,12 @@ def build_resume_identity(
             values["losses"].pop("ms_ssim")
         else:
             values["ms_ssim_policy"] = "rgb/fp32/valid-gaussian11-sigma1.5/5-scales/parity-pool/floor1e-6/1"
-        if not values["method"]["restoration"]["pixelhead"]:
-            values["method"]["restoration"].pop("pixelhead")
+        restoration = values["method"]["restoration"]
+        restoration.pop("decoder", None)
+        if config.method.restoration is not None and config.method.restoration.uses_pixelhead:
+            restoration["pixelhead"] = True
+        else:
+            restoration.pop("pixelhead", None)
         if values["method"]["restoration"]["calibration_sampling"] == "random":
             values["method"]["restoration"].pop("calibration_sampling")
         if config.losses is not None and not config.losses.phase:

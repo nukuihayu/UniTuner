@@ -907,6 +907,8 @@ def test_pixelhead_restoration_training_resume_and_inference(image_assets, monke
         image.save(root / "images" / name)
     original_model = (root / "model.safetensors").read_bytes()
 
+    original_decode = ZImageVAE.decode
+
     def fail_decode(*args, **kwargs):
         pytest.fail("PixelHead must not call the VAE decoder")
 
@@ -924,7 +926,7 @@ def test_pixelhead_restoration_training_resume_and_inference(image_assets, monke
 [method]
 kind = "restoration"
 [method.restoration]
-pixelhead = true
+decoder = "pixelhead"
 midtimestep = 121
 encoder_rank = 0
 posterior = "mean"
@@ -963,7 +965,11 @@ num_images = 1
         assert not dit_artifact.exists()
     assert len(list((root / "run/previews").glob("*.png"))) == 3
     assert (root / "model.safetensors").read_bytes() == original_model
-    training.write_text(content.replace((root / "run").as_posix(), (root / "resumed").as_posix()))
+    training.write_text(
+        content.replace((root / "run").as_posix(), (root / "resumed").as_posix()).replace(
+            'decoder = "pixelhead"', "pixelhead = true"
+        )
+    )
     assert (
         main_with_local_tokenizers(
             ["train", str(training), "--resume", str(root / "run/resume/model.state-00000001.safetensors")]
@@ -989,6 +995,7 @@ num_images = 1
         output=str(root / "restored.png"),
         pixelhead_weights=str(artifact),
         resolution=32,
+        decoder="pixelhead",
         adapter=adapter,
     )
     assert restore(config, device="cpu") == 0
@@ -1004,3 +1011,26 @@ num_images = 1
         )
         with pytest.raises(ValueError, match="matching DiT adapter from the same update"):
             restore(config.model_copy(update={"adapter": previous_adapter}), device="cpu")
+
+    decoder_calls = []
+
+    def count_decode(self, latents):
+        decoder_calls.append(latents.shape)
+        assert not any(parameter.requires_grad for parameter in self.decoder.parameters())
+        return original_decode(self, latents)
+
+    monkeypatch.setattr(ZImageVAE, "decode", count_decode)
+    vae_config = config.model_copy(update={"decoder": "vae", "pixelhead_weights": "unused.safetensors"})
+    assert restore(vae_config, device="cpu") == 0
+    assert len(decoder_calls) == 1
+    with Image.open(root / "restored.png") as result:
+        assert result.size == (32, 32)
+    if joint_lora:
+        vae_training = content.replace('decoder = "pixelhead"', 'decoder = "vae"').replace(
+            (root / "run").as_posix(), (root / "vae-run").as_posix()
+        )
+        training.write_text(vae_training)
+        assert main_with_local_tokenizers(["train", str(training)]) == 0
+        assert (root / "vae-run/weights/model.safetensors").is_file()
+        assert not (root / "vae-run/weights/model.pixelhead.safetensors").exists()
+        assert len(decoder_calls) > 1

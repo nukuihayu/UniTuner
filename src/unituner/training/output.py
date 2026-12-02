@@ -57,7 +57,7 @@ def resume_path(config: TrainingConfig, update: int) -> Path:
 def required_weight_paths(config: TrainingConfig, *, update: int | None = None) -> list[Path]:
     """List required consumer exports in their publication order."""
     options = config.method.restoration
-    if options is not None and options.pixelhead:
+    if options is not None and options.uses_pixelhead:
         paths = []
         if config.train.adapter is not None:
             paths.append(weights_path(config, update=update, restoration="adapter"))
