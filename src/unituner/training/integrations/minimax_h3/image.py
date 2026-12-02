@@ -83,6 +83,8 @@ class MiniMaxH3ImageBinding:
         sigma: float,
         references: tuple[Tensor, ...],
         reference_seed: int,
+        *,
+        return_pre_head: bool = False,
     ) -> Tensor:
         next_sigma = next((value for value in self.model.pdd_sigmas[1:] if value < sigma), 0.0)
         return self.model.predict(
@@ -93,6 +95,7 @@ class MiniMaxH3ImageBinding:
             sigma_next=next_sigma,
             references=references,
             reference_seed=reference_seed,
+            return_pre_head=return_pre_head,
         )
 
     def predict(self, request: MiniMaxH3ImageFlowRequest) -> ImageFlowPrediction:
@@ -146,6 +149,12 @@ class MiniMaxH3ImageBinding:
                 reference_seed,
             ).float()
         )
+
+    def restoration_features(
+        self, low: Tensor, text: Tensor, tags: Tensor, *, sigma: float, references: tuple[Tensor, ...] = ()
+    ) -> Tensor:
+        """Capture only target image features after the final PDD modulation."""
+        return self._predict(low, text, tags, sigma, references, 0, return_pre_head=True)
 
     def restoration_step(
         self,

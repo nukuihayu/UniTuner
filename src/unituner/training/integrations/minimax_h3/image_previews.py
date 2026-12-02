@@ -70,16 +70,14 @@ class MiniMaxH3ImagePreviews:
                         high = high.unsqueeze(0).to(device)
                         record = read_image_record(pair.cache_directory, pair.caption, device=device)
                         encoded = encode_restoration_image(method.vae, low, posterior="mean")
-                        restored = binding.restore(
+                        generated = method.generate_pixels(
                             encoded,
                             record.text.unsqueeze(0),
                             record.token_tags.unsqueeze(0),
-                            sigma=method.sigma,
-                            references=tuple(reference.unsqueeze(0) for reference in record.references),
+                            tuple(reference.unsqueeze(0) for reference in record.references),
                         )
-                        generated = method.vae.decode(restored)[:, :, 0]
                     save_image(_comparison(low[0], generated[0], high[0]), self._path(update, index))
-                    del low, high, record, encoded, restored, generated
+                    del low, high, record, encoded, generated
 
     def _path(self, update: int, index: int) -> Path:
         return Path(self.config.output.directory) / "previews" / f"step-{update:08d}-{index:02d}.png"

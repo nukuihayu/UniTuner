@@ -190,7 +190,7 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             del model
             head.load_state_dict(dict(iter_tensors(Path(head_path))), strict=True)
             head.to(selected).eval()
-            result = head(pixels.unsqueeze(0).to(selected), features, restored)[0, :, :height, :width].float().cpu()
+            result = head(features)[0, :, :height, :width].float().cpu()
         else:
             del model
             try:

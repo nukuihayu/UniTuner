@@ -21,7 +21,7 @@ from unituner.config.training_validation import (
 )
 from unituner.config.wan_experts import WanExpertTrainingConfig
 from unituner.models.catalog import ModelFamily
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_PROFILES
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_FAMILIES
 
 
 class TrainingConfig(BaseModel):
@@ -60,7 +60,7 @@ class TrainingConfig(BaseModel):
                 "Set every restoration group to the same resolution used for calibration.",
             )
         if self.method.restoration is not None and self.method.restoration.uses_pixelhead:
-            if self.model.family not in PIXELHEAD_PROFILES:
+            if self.model.family not in PIXELHEAD_FAMILIES:
                 raise ValueError("Restoration PixelHead is unsupported for this family")
             if self.train.adapter is None and (self.train.include_layers or self.train.exclude_layers):
                 raise ValueError("PixelHead DiT layer selection requires a training adapter")

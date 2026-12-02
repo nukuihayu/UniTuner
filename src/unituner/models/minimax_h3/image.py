@@ -56,10 +56,13 @@ class ImageFinalLayer(nn.Module):
         sigmas: Sequence[float],
         *,
         fused: bool = False,
+        return_pre_head: bool = False,
     ) -> Tensor:
         shift, scale = self.adaln_proj(times)
         image = self.norm(hidden) * (1 + scale[0]) + shift[0]
         image = image.float()
+        if return_pre_head:
+            return image
         steps = len(sigmas) - 1
         if steps == 1:
             return self.video_out(image)
@@ -136,6 +139,7 @@ class MiniMaxH3ImageTransformer(MiniMaxH3Transformer):
         sigma_next: float,
         references: Sequence[Tensor] = (),
         reference_seed: int = 0,
+        return_pre_head: bool = False,
     ) -> Tensor:
         """Predict image velocity at one PDD interval; inputs are B24x1xHxW."""
         if latents.ndim != 5 or latents.shape[:3] != (1, 24, 1):
@@ -237,16 +241,19 @@ class MiniMaxH3ImageTransformer(MiniMaxH3Transformer):
                 hidden = block(hidden, timesteps, segments, rotation)
             if self.feature_recorder is not None and self.feature_recorder.captures(index):
                 self.feature_recorder.record(index, hidden[:, target_start:])
-        velocity = self.final_layer(
+        output = self.final_layer(
             hidden[:, -frame.shape[0] :],
             timesteps[time_index[time] : time_index[time] + 1],
             start,
             stop,
             grid,
             fused=self.fused_pdd_heads,
+            return_pre_head=return_pre_head,
         )
+        if return_pre_head:
+            return output.transpose(1, 2).reshape(1, self.config.hidden_size, target.height // 2, target.width // 2)
         return (
-            -velocity.reshape(1, target.height // 2, target.width // 2, 24, 1, 2, 2)
+            -output.reshape(1, target.height // 2, target.width // 2, 24, 1, 2, 2)
             .permute(0, 3, 4, 1, 5, 2, 6)
             .reshape_as(latents)
         )

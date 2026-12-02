@@ -10,6 +10,7 @@ from unituner.adapters.encoder import EncoderAdapters
 from unituner.config.training import TrainingConfig
 from unituner.data.datasets.restoration import RestorationDataset
 from unituner.inference.restoration.vae import encode_restoration_image, restoration_posterior
+from unituner.models.components.restoration_pixelhead import RestorationPixelHead
 from unituner.models.features.loading import load_dino_convnext
 from unituner.models.minimax_h3.image_cache import MiniMaxH3ImageRecord
 from unituner.models.minimax_h3.image_vae import load_image_vae
@@ -59,6 +60,11 @@ class MiniMaxH3ImageRestoration:
         )
         self.wavelet = None if config.method.wavelet is None else WaveletLoss(config.method.wavelet, device=device)
         self.modules: dict[str, nn.Module] = {"restoration": self.state}
+        self.pixelhead = (
+            RestorationPixelHead(binding.model.config.hidden_size, 32).to(device) if options.uses_pixelhead else None
+        )
+        if self.pixelhead is not None:
+            self.modules["pixelhead"] = self.pixelhead
         if self.encoder is not None:
             self.modules["encoder"] = self.encoder
         feature_dtype = torch.bfloat16 if options.feature_precision == "bf16" else torch.float32
@@ -135,6 +141,14 @@ class MiniMaxH3ImageRestoration:
             )
         self.state.get_buffer("sigma").fill_(estimate.sigma)
 
+    def generate_pixels(self, low: Tensor, text: Tensor, tags: Tensor, references: tuple[Tensor, ...]) -> Tensor:
+        """Render from the same native restoration evaluation in training and previews."""
+        if self.pixelhead is not None:
+            features = self.binding.restoration_features(low, text, tags, sigma=self.sigma, references=references)
+            return self.pixelhead(features)
+        restored = self.binding.restore(low, text, tags, sigma=self.sigma, references=references)
+        return self.vae.decode(restored)[:, :, 0].float()
+
     def steps(self, low: Tensor, high: Tensor, record: MiniMaxH3ImageRecord) -> Iterator[StepResult]:
         """Yield generator then optional discriminator graphs, retaining RGB gradients."""
         vae = self.vae
@@ -151,8 +165,7 @@ class MiniMaxH3ImageRestoration:
         text = record.text.unsqueeze(0)
         tags = record.token_tags.unsqueeze(0)
         references = tuple(value.unsqueeze(0) for value in record.references)
-        restored = self.binding.restore(low_latents, text, tags, sigma=self.sigma, references=references)
-        generated = vae.decode(restored)[:, :, 0].float()
+        generated = self.generate_pixels(low_latents, text, tags, references)
         logits = None
         if self.discriminator is not None:
             with frozen_discriminator(self.discriminator):

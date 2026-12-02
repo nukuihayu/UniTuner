@@ -949,18 +949,18 @@ num_images = 1
     assert not (root / "run/weights/model.safetensors").exists()
     with TensorReader(artifact) as reader:
         assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
-        assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-v3"
-        assert reader.read("residual.weight").count_nonzero() > 0
+        assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-dwd-v1"
+        assert reader.read("head.weight").count_nonzero() > 0
         assert not any("lora_" in key for key in reader.keys())
     first_artifact = root / "run/weights/model-00000001.pixelhead.safetensors"
     with TensorReader(first_artifact) as first, TensorReader(artifact) as last:
-        assert not torch.equal(first.read("token_projection.weight"), last.read("token_projection.weight"))
+        assert not torch.equal(first.read("head.weight"), last.read("head.weight"))
     dit_artifact = root / "run/weights/model.adapter.safetensors"
     if joint_lora:
         with TensorReader(dit_artifact) as reader:
             assert reader.metadata()["unituner.restoration.pixelhead_joint"] == "dit-adapter"
             assert any(reader.read(key).count_nonzero() for key in reader.keys() if key.endswith("lora_up.weight"))
-            assert "residual.weight" not in reader.keys()
+            assert "head.weight" not in reader.keys()
     else:
         assert not dit_artifact.exists()
     assert len(list((root / "run/previews").glob("*.png"))) == 3

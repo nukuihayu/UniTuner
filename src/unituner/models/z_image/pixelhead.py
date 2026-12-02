@@ -1,10 +1,8 @@
-"""Reconstruct RGB from one Z-Image restoration pass and aligned LQ pixels."""
+"""Refine Z-Image VAE reconstructions against aligned LQ pixels."""
 
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
-
-from unituner.models.components.pixelhead_profiles import PixelHeadProfile
 
 
 class NAFBlock(nn.Module):
@@ -97,82 +95,3 @@ class VaeSRCnet(nn.Module):
             guidance = F.interpolate(guidance, size=bottleneck_size, mode="bilinear", align_corners=False)
         residual = self.refiner(base, half, quarter, lq, guidance)
         return decoded + F.pixel_shuffle(residual, 2).to(decoded.dtype)
-
-
-class ConvNeXtBlock(nn.Module):
-    """Mix neighboring image tokens with a depthwise convolution and channel MLP."""
-
-    def __init__(self, width: int) -> None:
-        super().__init__()
-        self.spatial = nn.Conv2d(width, width, 3, padding=1, groups=width)
-        self.norm = nn.LayerNorm(width)
-        self.expand = nn.Linear(width, 4 * width)
-        self.project = nn.Linear(4 * width, width)
-        self.scale = nn.Parameter(torch.ones(width))
-
-    def forward(self, x: Tensor) -> Tensor:
-        mixed = self.norm(self.spatial(x).movedim(1, -1))
-        mixed = self.project(F.gelu(self.expand(mixed)))
-        return x + (mixed * self.scale.to(mixed.dtype)).movedim(-1, 1)
-
-
-def _rgb_to_rgb4(prediction: Tensor, patch: int) -> Tensor:
-    batch, _, height, width = prediction.shape
-    tiles = patch // 4
-    # Each axis has a coarse block index followed by its fine pixel phase.
-    return (
-        prediction.reshape(batch, 3, tiles, 4, tiles, 4, height, width)
-        .permute(0, 1, 3, 5, 6, 2, 7, 4)
-        .reshape(batch, 48, height * tiles, width * tiles)
-    )
-
-
-class RestorationPixelHead(nn.Module):
-    """Predict image patches on the DiT grid and refine them against aligned LQ pixels."""
-
-    def __init__(
-        self,
-        feature_width: int,
-        latent_channels: int,
-        *,
-        profile: PixelHeadProfile,
-        latent_patch: int = 2,
-        pixel_stride: int = 16,
-    ) -> None:
-        super().__init__()
-        self.latent_patch = latent_patch
-        self.pixel_stride = pixel_stride
-        width = profile.width
-        self.token_projection = nn.Conv2d(feature_width, width, 1)
-        self.latent_projection = nn.Conv2d(latent_patch**2 * latent_channels, width, 1)
-        self.token_norm = nn.LayerNorm(feature_width)
-        self.trunk = nn.Sequential(*(ConvNeXtBlock(width) for _ in range(profile.blocks)))
-        self.feature_up = nn.Sequential(nn.Conv2d(width, 4 * profile.fine_width, 1), nn.PixelShuffle(2))
-        self.fine_trunk = nn.Sequential(*(ConvNeXtBlock(profile.fine_width) for _ in range(profile.fine_blocks)))
-        self.rgb = nn.Conv2d(profile.fine_width, 3 * (pixel_stride // 2) ** 2, 1)
-        self.refine_fusion = nn.Conv2d(96, 48, 1)
-        self.refine = NAFBlock(48)
-        self.coarse = nn.Sequential(nn.Conv2d(48, 64, 2, stride=2), NAFBlock(64))
-        self.coarse_up = nn.Sequential(nn.Conv2d(64, 192, 1), nn.PixelShuffle(2))
-        self.residual = nn.Conv2d(48, 48, 1)
-        nn.init.zeros_(self.residual.weight)
-        nn.init.zeros_(self.residual.bias)
-
-    def forward(self, pixels: Tensor, features: Tensor, latents: Tensor) -> Tensor:
-        """Decode aligned normalized RGB with one final PixelShuffle."""
-        token_h, token_w = features.shape[-2:]
-        if pixels.shape[-2:] != (token_h * self.pixel_stride, token_w * self.pixel_stride) or latents.shape[-2:] != (
-            token_h * self.latent_patch,
-            token_w * self.latent_patch,
-        ):
-            raise ValueError("PixelHead requires aligned RGB, native image tokens and restored latents")
-        dtype = self.token_projection.weight.dtype
-        features = self.token_norm(features.to(dtype).movedim(1, -1)).movedim(-1, 1)
-        tokens = self.token_projection(features)
-        latent_patches = self.latent_projection(F.pixel_unshuffle(latents.to(dtype), self.latent_patch))
-        trunk = self.trunk(tokens + latent_patches)
-        base4 = _rgb_to_rgb4(self.rgb(self.fine_trunk(self.feature_up(trunk))), self.pixel_stride // 2)
-        lq4 = F.pixel_unshuffle(pixels.to(base4.dtype), 4)
-        fine = self.refine(self.refine_fusion(torch.cat((base4, lq4), dim=1)))
-        fine = fine + self.coarse_up(self.coarse(fine))
-        return F.pixel_shuffle(base4 + self.residual(fine), 4)
