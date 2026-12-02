@@ -126,17 +126,14 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
         if config.vae_srcnet_weights is not None:
             if not isinstance(model, ZImageTransformer):
                 raise ValueError("VAE SRCnet requires Z-Image")
-            state = dict(iter_tensors(Path(config.vae_srcnet_weights)))
-            guided = any(key.startswith(("pre_head_norm.", "pre_head_projection.")) for key in state)
-            srcnet = VaeSRCnet(feature_width=model.config.dim if guided else None)
-            srcnet.load_state_dict(state, strict=True)
-            del state
+            srcnet = VaeSRCnet(feature_width=model.config.dim)
+            srcnet.load_state_dict(dict(iter_tensors(Path(config.vae_srcnet_weights))), strict=True)
         features = None
         with (
             torch.autocast(selected.type, enabled=spec.inference_precision == "bf16", dtype=torch.bfloat16),
             image_adapter(model, config.adapter),
         ):
-            if head_path is not None or (srcnet is not None and srcnet.pre_head_projection is not None):
+            if head_path is not None or srcnet is not None:
                 if isinstance(caption, FluxTextFeatures):
                     condition = FluxTextFeatures(caption.captions.to(selected), caption.pooled.to(selected))
                 elif isinstance(caption, Krea2TextFeatures):
@@ -201,6 +198,7 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                 with torch.autocast(selected.type, enabled=False):
                     decoded = decode_restoration_latents(vae, restored.to(selected))
                     if srcnet is not None:
+                        assert features is not None
                         vae.cpu()
                         decoded = srcnet.to(selected).eval()(
                             decoded,

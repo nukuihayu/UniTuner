@@ -44,7 +44,6 @@ class RestorationConfig(BaseModel):
     srcnet: bool | None = Field(
         default=None, description="Refine the Z-Image VAE output, enabled by explicit decoder=vae"
     )
-    srcnet_pre_head: bool = Field(default=True, description="Guide Z-Image VAE SRCnet with DiT pre-head features")
     midtimestep: int = Field(default=244, ge=1, le=998)
     sigma: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
     calibrate: bool = False

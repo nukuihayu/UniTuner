@@ -1065,6 +1065,5 @@ num_images = 1
             legacy_head,
             metadata={**vae_metadata, "unituner.restoration.head": "z-image-vae-srcnet-v1"},
         )
-        assert restore(refined.model_copy(update={"srcnet_weights": str(legacy_head)}), device="cpu") == 0
-        with Image.open(root / "restored.png") as result:
-            assert result.size == (32, 32)
+        with pytest.raises(RuntimeError, match=r"Missing key.*pre_head_norm"):
+            restore(refined.model_copy(update={"srcnet_weights": str(legacy_head)}), device="cpu")
