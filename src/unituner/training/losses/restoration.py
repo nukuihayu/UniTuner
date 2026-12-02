@@ -21,6 +21,17 @@ class RestorationLoss:
     metrics: dict[str, Tensor]
 
 
+def _log_fft_loss(generated: Tensor, target: Tensor) -> Tensor:
+    """Match log magnitudes with extra weight on higher spatial frequencies."""
+    height, width = generated.shape[-2:]
+    fy = torch.fft.fftfreq(height, device=generated.device, dtype=torch.float32)[:, None]
+    fx = torch.fft.rfftfreq(width, device=generated.device, dtype=torch.float32)[None, :]
+    radial_weight = 1.0 + 3.2 * (fy.square() + fx.square()).sqrt()
+    generated_spectrum = torch.fft.rfft2(generated, norm="ortho").abs().log1p()
+    target_spectrum = torch.fft.rfft2(target, norm="ortho").abs().log1p()
+    return ((generated_spectrum - target_spectrum).abs() * radial_weight).mean()
+
+
 def generator_loss(
     generated: Tensor,
     target: Tensor,
@@ -91,4 +102,18 @@ def generator_loss(
         if weights.ms_ssim:
             total = total + weights.ms_ssim * ms_ssim
         terms["ms_ssim"] = ms_ssim
+        if weights.charbonnier or weights.mse or weights.log_fft:
+            rgb = generated.float()
+            expected = target.detach().float()
+            if weights.charbonnier or weights.mse:
+                squared_error = (rgb - expected).square()
+                if weights.charbonnier:
+                    terms["charbonnier"] = (squared_error + 1e-6).sqrt().mean()
+                    total = total + weights.charbonnier * terms["charbonnier"]
+                if weights.mse:
+                    terms["mse"] = squared_error.mean()
+                    total = total + weights.mse * terms["mse"]
+            if weights.log_fft:
+                terms["log_fft"] = _log_fft_loss(rgb, expected)
+                total = total + weights.log_fft * terms["log_fft"]
     return RestorationLoss(total, {name: value.detach() for name, value in terms.items()})

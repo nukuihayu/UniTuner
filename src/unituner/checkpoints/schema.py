@@ -81,6 +81,15 @@ def build_resume_identity(
             values["losses"].pop("ms_ssim")
         else:
             values["ms_ssim_policy"] = "rgb/fp32/valid-gaussian11-sigma1.5/5-scales/parity-pool/floor1e-6/1"
+        for name, policy in (
+            ("charbonnier", "rgb/fp32/epsilon-1e-3/1"),
+            ("mse", "rgb/fp32/element-mean/1"),
+            ("log_fft", "rgb/fp32/ortho-rfft2/radial-3.2/log1p-magnitude/1"),
+        ):
+            if values["losses"][name]:
+                values[f"{name}_policy"] = policy
+            else:
+                values["losses"].pop(name)
         restoration = values["method"]["restoration"]
         restoration.pop("decoder", None)
         restoration.pop("srcnet", None)

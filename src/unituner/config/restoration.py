@@ -23,6 +23,9 @@ class RestorationLossWeights(BaseModel):
     histogram: float = Field(default=0.0, ge=0)
     phase: float = Field(default=0.0, ge=0)
     ms_ssim: float = Field(default=0.0, ge=0)
+    charbonnier: float = Field(default=0.0, ge=0)
+    mse: float = Field(default=0.0, ge=0)
+    log_fft: float = Field(default=0.0, ge=0)
 
 
 class RestorationConfig(BaseModel):
