@@ -43,7 +43,7 @@ from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.qwen_image_2_1.restoration import restore_latents as restore_qwen21_latents
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import RestorationPixelHead, VaeSRCnet
+from unituner.models.z_image.pixelhead import PyramidRestorationPixelHead, RestorationPixelHead, VaeSRCnet
 from unituner.models.z_image.restoration import restoration_features, restore_latents
 from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import FLOAT_DTYPES
@@ -168,8 +168,10 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                 ).cpu()
         del model
         if head_path is not None:
-            head = RestorationPixelHead(features.size(1), restored.size(1))
-            head.load_state_dict(dict(iter_tensors(Path(head_path))), strict=True)
+            tensors = dict(iter_tensors(Path(head_path)))
+            head_type = PyramidRestorationPixelHead if "up_eighth.0.weight" in tensors else RestorationPixelHead
+            head = head_type(features.size(1), restored.size(1))
+            head.load_state_dict(tensors, strict=True)
             head.to(selected).eval()
             result = head(pixels.unsqueeze(0).to(selected), features, restored)[0].float().cpu()
         else:

@@ -84,8 +84,8 @@ class VaeSRCnet(nn.Module):
         return decoded + F.pixel_shuffle(residual, 2).to(decoded.dtype)
 
 
-class RestorationPixelHead(nn.Module):
-    """Read pre-head tokens and restore a same-size RGB image without a VAE decoder."""
+class PyramidRestorationPixelHead(nn.Module):
+    """Load previously exported multiscale PixelHead weights for inference."""
 
     def __init__(self, feature_width: int, latent_channels: int) -> None:
         super().__init__()
@@ -120,3 +120,64 @@ class RestorationPixelHead(nn.Module):
         quarter = self.quarter(quarter + gate * lq)
         half = self.half_refine(self.up_half(quarter))
         return F.pixel_shuffle(self.output(half), 2)
+
+
+class ConvNeXtBlock(nn.Module):
+    """Mix neighboring image tokens with a depthwise convolution and channel MLP."""
+
+    def __init__(self, width: int) -> None:
+        super().__init__()
+        self.spatial = nn.Conv2d(width, width, 7, padding=3, groups=width)
+        self.norm = nn.LayerNorm(width)
+        self.expand = nn.Linear(width, 2 * width)
+        self.project = nn.Linear(2 * width, width)
+        self.scale = nn.Parameter(torch.full((width,), 1e-6))
+
+    def forward(self, x: Tensor) -> Tensor:
+        mixed = self.norm(self.spatial(x).movedim(1, -1))
+        mixed = self.project(F.gelu(self.expand(mixed)))
+        return x + (mixed * self.scale.to(mixed.dtype)).movedim(-1, 1)
+
+
+def _rgb16_to_rgb4(prediction: Tensor) -> Tensor:
+    """Repack 16×16 RGB patches into 4×4 patches without materializing RGB."""
+    batch, _, height, width = prediction.shape
+    # Each axis contains the coarse 4×4 patch index followed by its fine pixel phase.
+    return (
+        prediction.reshape(batch, 3, 4, 4, 4, 4, height, width)
+        .permute(0, 1, 3, 5, 6, 2, 7, 4)
+        .reshape(batch, 48, height * 4, width * 4)
+    )
+
+
+class RestorationPixelHead(nn.Module):
+    """Predict image patches on the DiT grid and refine them against aligned LQ pixels."""
+
+    def __init__(self, feature_width: int, latent_channels: int) -> None:
+        super().__init__()
+        width = 384
+        self.token_projection = nn.Conv2d(feature_width, width, 1)
+        self.latent_projection = nn.Conv2d(4 * latent_channels, width, 1)
+        self.trunk = nn.Sequential(*(ConvNeXtBlock(width) for _ in range(3)))
+        self.rgb16 = nn.Conv2d(width, 3 * 16**2, 1)
+        self.refine_fusion = nn.Conv2d(96, 48, 1)
+        self.refine = NAFBlock(48)
+        self.residual = nn.Conv2d(48, 48, 1)
+        nn.init.zeros_(self.residual.weight)
+        nn.init.zeros_(self.residual.bias)
+
+    def forward(self, pixels: Tensor, features: Tensor, latents: Tensor) -> Tensor:
+        """Decode aligned normalized RGB with one final PixelShuffle."""
+        height, width = pixels.shape[-2:]
+        if (height, width) != (features.shape[-2] * 16, features.shape[-1] * 16) or (height, width) != (
+            latents.shape[-2] * 8,
+            latents.shape[-1] * 8,
+        ):
+            raise ValueError("PixelHead requires factor-8 latents and 2x2 latent patches aligned to the input")
+        dtype = self.token_projection.weight.dtype
+        tokens = self.token_projection(features.to(dtype))
+        latent_patches = self.latent_projection(F.pixel_unshuffle(latents.to(dtype), 2))
+        base4 = _rgb16_to_rgb4(self.rgb16(self.trunk(tokens + latent_patches)))
+        lq4 = F.pixel_unshuffle(pixels.to(base4.dtype), 4)
+        correction = self.refine(self.refine_fusion(torch.cat((base4, lq4), dim=1)))
+        return F.pixel_shuffle(base4 + self.residual(correction), 4)
