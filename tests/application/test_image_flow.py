@@ -891,9 +891,11 @@ cache_directory="{(root / "repa").as_posix()}"
         assert (root / "run" / name).read_bytes() == (root / "resumed" / name).read_bytes()
 
 
-def test_pixelhead_restoration_training_resume_and_inference(image_assets, monkeypatch):
+@pytest.mark.parametrize("joint_lora", [False, True])
+def test_pixelhead_restoration_training_resume_and_inference(image_assets, monkeypatch, joint_lora):
     """Run the same-size path through training, publication, resume and restore."""
     from unituner.artifacts.tensors import TensorReader
+    from unituner.config.generation import GenerationAdapterConfig
     from unituner.config.loading import load_training_config
     from unituner.config.restoration_inference import RestorationInferenceConfig
     from unituner.inference.restoration.run import run as restore
@@ -935,6 +937,9 @@ at_start = true
 every_updates = 1
 num_images = 1
 """
+    if joint_lora:
+        content = content.replace('parameter_mode = "full"', 'parameter_mode = "adapter"')
+        content += '\n[train.adapter]\nalgorithm = "lora"\nrank = 2\nalpha = 2.0\n'
     training.write_text(content)
     assert main_with_local_tokenizers(["cache", str(training)]) == 0
     assert main_with_local_tokenizers(["train", str(training)]) == 0
@@ -943,6 +948,16 @@ num_images = 1
         assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
         assert reader.metadata()["unituner.restoration.head"] == "z-image-pixelhead-v1"
         assert reader.read("refiner.output.weight").count_nonzero() > 0
+    first_artifact = root / "run/weights/model-00000001.safetensors"
+    with TensorReader(first_artifact) as first, TensorReader(artifact) as last:
+        assert not torch.equal(first.read("token_projection.weight"), last.read("token_projection.weight"))
+    dit_artifact = root / "run/weights/model.dit.safetensors"
+    if joint_lora:
+        with TensorReader(dit_artifact) as reader:
+            assert reader.metadata()["unituner.restoration.pixelhead_joint"] == "dit-adapter"
+            assert any(reader.read(key).count_nonzero() for key in reader.keys() if key.endswith("lora_up.weight"))
+    else:
+        assert not dit_artifact.exists()
     assert len(list((root / "run/previews").glob("*.png"))) == 3
     assert (root / "model.safetensors").read_bytes() == original_model
     training.write_text(content.replace((root / "run").as_posix(), (root / "resumed").as_posix()))
@@ -956,7 +971,14 @@ num_images = 1
     actual = dict(iter_tensors(root / "resumed/weights/model.safetensors"))
     for name, value in expected.items():
         torch.testing.assert_close(actual[name], value)
-    model = load_training_config(training).model
+    trained = load_training_config(training)
+    adapter = None
+    if joint_lora:
+        resumed_dit = root / "resumed/weights/model.dit.safetensors"
+        assert dit_artifact.read_bytes() == resumed_dit.read_bytes()
+        assert trained.train.adapter is not None
+        adapter = GenerationAdapterConfig(weights=str(dit_artifact), config=trained.train.adapter)
+    model = trained.model
     model = model.model_copy(update={"text": local_text_config(root / "text", base=model.text)})
     config = RestorationInferenceConfig(
         model=model,
@@ -964,9 +986,18 @@ num_images = 1
         output=str(root / "restored.png"),
         pixelhead_weights=str(artifact),
         resolution=32,
+        adapter=adapter,
     )
     assert restore(config, device="cpu") == 0
     with Image.open(root / "restored.png") as result:
         assert result.size == (32, 32)
     with pytest.raises(ValueError, match="already aligned square LQ"):
         restore(config.model_copy(update={"resolution": 64}), device="cpu")
+    if adapter is not None:
+        with pytest.raises(ValueError, match="matching DiT adapter from the same update"):
+            restore(config.model_copy(update={"adapter": None}), device="cpu")
+        previous_adapter = adapter.model_copy(
+            update={"weights": str(root / "run/weights/model-00000001.dit.safetensors")}
+        )
+        with pytest.raises(ValueError, match="matching DiT adapter from the same update"):
+            restore(config.model_copy(update={"adapter": previous_adapter}), device="cpu")

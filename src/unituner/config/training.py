@@ -51,8 +51,8 @@ class TrainingConfig(BaseModel):
         if self.method.restoration is not None and self.method.restoration.pixelhead:
             if self.model.family != ModelFamily.Z_IMAGE:
                 raise ValueError("Restoration PixelHead requires Z-Image")
-            if self.train.adapter is not None or self.train.include_layers or self.train.exclude_layers:
-                raise ValueError("PixelHead freezes the DiT; supply its restored weights in model.weights")
+            if self.train.adapter is None and (self.train.include_layers or self.train.exclude_layers):
+                raise ValueError("PixelHead DiT layer selection requires a training adapter")
             if any(w != h or w % 16 for w, h in (group.resolution for group in self.dataset.groups.values())):
                 raise ValueError("PixelHead restoration requires square resolutions divisible by 16")
         validate_training_policy(self)

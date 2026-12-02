@@ -254,7 +254,7 @@ def train(
             else:
                 targets = binding.adapter_targets()
         installation = None
-        if pixelhead:
+        if pixelhead and config.train.adapter is None:
             model.eval().requires_grad_(False)
         else:
             installation = session.own(
@@ -551,6 +551,17 @@ def train(
                     },
                 )
             if method is not None and method.pixelhead is not None:
+                if installation is not None:
+                    method_metadata["unituner.restoration.pixelhead_joint"] = "dit-adapter"
+                    publish_image_model(
+                        config,
+                        model,
+                        binding,
+                        installation,
+                        weights_path(config, update=update, dit_adapter=True),
+                        dtype=save_dtype,
+                        metadata=method_metadata,
+                    )
                 save_tensors(
                     method.pixelhead.state_dict(),
                     artifact,
