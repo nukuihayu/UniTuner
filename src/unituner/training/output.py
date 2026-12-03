@@ -99,7 +99,7 @@ def prune_checkpoints(config: TrainingConfig) -> None:
         (
             "weights",
             config.output.max_weight_checkpoints,
-            rf"{name}-(\d{{8,}})(?:\.(?:encoder|high_noise|pixelhead|srcnet|adapter|dit))?\.safetensors",
+            rf"{name}-(\d{{8,}})(?:\.(?:encoder|high_noise|pixelhead|adapter|dit))?\.safetensors",
         ),
     ):
         directory = root / section
@@ -130,7 +130,7 @@ def prepare_training_output(config: TrainingConfig, *, resume: Path | None = Non
     if fixed and resume is None:
         # Match literal filenames, never interpret the user-supplied name as a glob.
         # Include legacy PixelHead exports when starting a fresh run in the same directory.
-        components = ["encoder", "pixelhead", "srcnet", "adapter", "dit"]
+        components = ["encoder", "pixelhead", "adapter", "dit"]
         if config.wan_experts is not None:
             components.append("high_noise")
         known_latest = {f"{config.output.name}.{component}.safetensors" for component in components}

@@ -234,7 +234,6 @@ class TrainingAudit:
                     (".high_noise", "high"),
                     (".encoder", "encoder"),
                     (".pixelhead", "pixelhead"),
-                    (".srcnet", "srcnet"),
                     (".adapter", "adapter"),
                     (".dit", "adapter"),
                 ):
