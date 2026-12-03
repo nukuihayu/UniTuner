@@ -30,8 +30,6 @@ from unituner.models.image import model_latent_channels
 from unituner.models.krea2.conditioning import Krea2TextFeatures, batch_text
 from unituner.models.qwen_image.vae import QwenImageVAE
 from unituner.models.z_image.loading import load_z_image_vae
-from unituner.models.z_image.pixelhead import RestorationSRCnet
-from unituner.models.z_image.transformer import ZImageTransformer
 from unituner.precision import compute_context
 from unituner.progress import status
 from unituner.training.contracts import StepResult
@@ -63,7 +61,6 @@ class RestorationMethod:
     """
 
     pixelhead: RestorationPixelHead | None = None
-    srcnet: RestorationSRCnet | None = None
 
     def __init__(
         self,
@@ -117,11 +114,6 @@ class RestorationMethod:
                 config.model.family,
                 image_latent_geometry(self.vae).spatial_factor,
             ).to(device)
-        if config.uses_vae_srcnet:
-            model = binding.model
-            if not isinstance(model, ZImageTransformer):
-                raise ValueError("VAE SRCnet requires Z-Image")
-            self.srcnet = RestorationSRCnet(feature_width=model.config.dim).to(device)
         status("[train] Restoration VAE loaded; installing encoder adapters")
         self.vae.compute_precision = self.compute_precision
         self.posterior: Literal["mean", "sample"] = restoration_posterior(config.model.family, options.posterior)
@@ -153,8 +145,6 @@ class RestorationMethod:
         self.modules: dict[str, nn.Module] = {"restoration": self.state}
         if self.pixelhead is not None:
             self.modules["pixelhead"] = self.pixelhead
-        if self.srcnet is not None:
-            self.modules["srcnet"] = self.srcnet
         if self.encoder is not None:
             self.modules["encoder"] = self.encoder
         self.perceptual: DinoPerceptualLoss | None = None
@@ -210,17 +200,12 @@ class RestorationMethod:
         """Decode native normalized restoration latents with the differentiable frozen VAE."""
         return decode_restoration_latents(self.vae, latents)
 
-    def generate_pixels(
-        self, low: Tensor, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures
-    ) -> Tensor:
+    def generate_pixels(self, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures) -> Tensor:
         """Share the restoration graph between training and previews."""
-        if self.pixelhead is None and self.srcnet is None:
+        if self.pixelhead is None:
             return self.decode(self.restore(low_latents, captions))
-        features, restored = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
-        if self.pixelhead is not None:
-            return self.pixelhead(features, low)
-        assert self.srcnet is not None
-        return self.srcnet(self.decode(restored), low, features)
+        features, _ = restoration_features(self.binding.model, low_latents, captions, sigma=self.sigma)
+        return self.pixelhead(features)
 
     def restore(self, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures) -> Tensor:
         """Dispatch native restoration with model-specific caption geometry and host lengths."""
@@ -373,7 +358,7 @@ class RestorationMethod:
             if noise is None:
                 noise = torch.randn_like(low_latent)
             self._trace("denoiser and RGB reconstruction forward", low.device)
-            generated = self.generate_pixels(low, low_latent, captions).float()
+            generated = self.generate_pixels(low_latent, captions).float()
             self._trace("computing restoration losses (DINO/GAN as configured)", low.device)
             logits = None
             if self.discriminator is not None:

@@ -949,10 +949,9 @@ num_images = 1
     assert not (root / "run/weights/model.safetensors").exists()
     with TensorReader(artifact) as reader:
         assert reader.metadata()["unituner.restoration.sigma"] == "0.121"
-        assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-dwd-srcnet-v2"
-        assert reader.metadata()["unituner.restoration.srcnet_profile"] == "fullwidth"
+        assert reader.metadata()["unituner.restoration.head"] == "image-pixelhead-dwd-v3"
         assert reader.read("head.weight").count_nonzero() > 0
-        assert reader.read("srcnet.refiner.detail.residual.weight").count_nonzero() > 0
+        assert set(reader.keys()) == {"head.weight", "head.bias"}
         assert not any("lora_" in key for key in reader.keys())
     first_artifact = root / "run/weights/model-00000001.pixelhead.safetensors"
     with TensorReader(first_artifact) as first, TensorReader(artifact) as last:
@@ -1033,17 +1032,14 @@ num_images = 1
         )
         training.write_text(vae_training)
         assert main_with_local_tokenizers(["train", str(training)]) == 0
-        vae_adapter = root / "vae-run/weights/model.adapter.safetensors"
-        vae_head = root / "vae-run/weights/model.srcnet.safetensors"
+        vae_adapter = root / "vae-run/weights/model.safetensors"
         assert vae_adapter.is_file()
-        assert not (root / "vae-run/weights/model.pixelhead.safetensors").exists()
         assert len(decoder_calls) > 1
-        with TensorReader(vae_head) as reader:
-            assert reader.metadata()["unituner.restoration.head"] == "z-image-vae-srcnet-v3"
-            assert reader.read("pre_head_projection.2.weight").count_nonzero() > 0
-            vae_metadata = reader.metadata()
-            assert vae_metadata["unituner.restoration.srcnet_profile"] == "fullwidth"
-            assert reader.read("refiner.output.weight").count_nonzero() > 0
+        assert {path.name for path in vae_adapter.parent.glob("*.safetensors")} == {
+            "model.safetensors",
+            "model-00000001.safetensors",
+            "model-00000002.safetensors",
+        }
         vae_resumed = root / "vae-resumed"
         training.write_text(vae_training.replace((root / "vae-run").as_posix(), vae_resumed.as_posix()))
         assert (
@@ -1052,18 +1048,9 @@ num_images = 1
             )
             == 0
         )
-        assert (vae_resumed / "weights/model.srcnet.safetensors").read_bytes() == vae_head.read_bytes()
+        assert (vae_resumed / "weights/model.safetensors").read_bytes() == vae_adapter.read_bytes()
         assert adapter is not None
         vae_config = vae_config.model_copy(update={"adapter": adapter.model_copy(update={"weights": str(vae_adapter)})})
         assert restore(vae_config, device="cpu") == 0
-        baseline = (root / "restored.png").read_bytes()
-        refined = vae_config.model_copy(update={"srcnet_weights": str(vae_head)})
-        assert restore(refined, device="cpu") == 0
-        assert (root / "restored.png").read_bytes() != baseline
         with Image.open(root / "restored.png") as result:
             assert result.size == (32, 32)
-        legacy_head = root / "legacy.srcnet.safetensors"
-        vae_metadata.pop("unituner.restoration.srcnet_profile")
-        save_tensors({"refiner.stem.weight": torch.zeros(64, 6, 1, 1)}, legacy_head, metadata=vae_metadata)
-        with pytest.raises(ValueError, match=r"expected z-image-vae-srcnet-v3 \(fullwidth\)"):
-            restore(refined.model_copy(update={"srcnet_weights": str(legacy_head)}), device="cpu")

@@ -33,12 +33,7 @@ from unituner.execution.runtime import runtime_scope
 from unituner.logging import set_context
 from unituner.models.catalog import IMAGE_FAMILIES, image_family_spec
 from unituner.models.components.conditioning import batch_captions
-from unituner.models.components.pixelhead_profiles import (
-    PIXELHEAD_ARCHITECTURE,
-    SRCNET_LAYOUT,
-    SRCNET_PROFILE_KEY,
-    VAE_SRCNET_ARCHITECTURE,
-)
+from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
 from unituner.models.flux.transformer import FluxTransformer
 from unituner.models.image import ImageModel, image_adapter_targets, load_image_model, validate_model_selection
 from unituner.models.qwen_image_2_1.data.cache.storage import QwenImage21CacheRecord, read_qwen_image_21_record
@@ -283,8 +278,6 @@ def train(
         generator_groups = () if installation is None else installation.plan.groups
         if method is not None and method.pixelhead is not None:
             generator_groups += (ParameterGroup("pixelhead", tuple(method.pixelhead.parameters())),)
-        if method is not None and method.srcnet is not None:
-            generator_groups += (ParameterGroup("srcnet", tuple(method.srcnet.parameters())),)
         if method is not None and method.encoder is not None:
             generator_groups += (ParameterGroup("encoder", tuple(method.encoder.parameters())),)
         if alignment is not None and alignment.projection is not None:
@@ -536,8 +529,7 @@ def train(
         def write_weights(update: int) -> Path:
             """Export inference weights and the separate restoration encoder."""
             pixel_head = None if method is None else method.pixelhead
-            srcnet = None if method is None else method.srcnet
-            head = "pixelhead" if pixel_head is not None else "srcnet" if srcnet is not None else None
+            head = "pixelhead" if pixel_head is not None else None
             artifact = weights_path(config, update=update, restoration=head)
             method_metadata = (
                 {}
@@ -580,35 +572,18 @@ def train(
                     metadata={
                         **method_metadata,
                         "unituner.restoration.head": PIXELHEAD_ARCHITECTURE,
-                        SRCNET_PROFILE_KEY: SRCNET_LAYOUT,
                         "unituner.restoration.pixelhead_family": config.model.family.value,
                     },
                 )
             elif installation is not None:
-                model_artifact = weights_path(
-                    config,
-                    update=update,
-                    restoration="adapter" if srcnet is not None and config.train.adapter else None,
-                )
                 publish_image_model(
                     config,
                     model,
                     binding,
                     installation,
-                    model_artifact,
-                    dtype=save_dtype,
-                    metadata=method_metadata,
-                )
-            if srcnet is not None:
-                save_tensors(
-                    srcnet.state_dict(),
                     artifact,
                     dtype=save_dtype,
-                    metadata={
-                        **method_metadata,
-                        "unituner.restoration.head": VAE_SRCNET_ARCHITECTURE,
-                        SRCNET_PROFILE_KEY: SRCNET_LAYOUT,
-                    },
+                    metadata=method_metadata,
                 )
             publish_latest_weights(config, update)
             return artifact

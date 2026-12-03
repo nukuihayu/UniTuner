@@ -16,8 +16,6 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
     head_path = config.pixelhead_weights if config.uses_pixelhead else None
     if head_path is not None:
         paths.append(head_path)
-    if config.vae_srcnet_weights is not None:
-        paths.append(config.vae_srcnet_weights)
     recorded = []
     joint: dict[str, tuple[str | None, str | None]] = {}
     for path in dict.fromkeys(paths):

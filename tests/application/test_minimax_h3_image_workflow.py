@@ -407,8 +407,7 @@ def test_image_generation_and_restoration_commands(tmp_path, monkeypatch):
         RestorationPixelHead(_topology().hidden_size, 32).state_dict(),
         head,
         metadata={
-            "unituner.restoration.head": "image-pixelhead-dwd-srcnet-v2",
-            "unituner.restoration.srcnet_profile": "fullwidth",
+            "unituner.restoration.head": "image-pixelhead-dwd-v3",
         },
     )
     dwd = RestorationInferenceConfig.model_validate_json(

@@ -20,7 +20,6 @@ from unituner.config.training_validation import (
     validate_training_preview,
 )
 from unituner.config.wan_experts import WanExpertTrainingConfig
-from unituner.models.catalog import ModelFamily
 from unituner.models.components.pixelhead_profiles import PIXELHEAD_FAMILIES
 
 
@@ -40,16 +39,6 @@ class TrainingConfig(BaseModel):
     preview: PreviewConfig | None = None
     wan_experts: WanExpertTrainingConfig | None = None
 
-    @property
-    def uses_vae_srcnet(self) -> bool:
-        options = self.method.restoration
-        return (
-            options is not None
-            and not options.uses_pixelhead
-            and self.model.family == ModelFamily.Z_IMAGE
-            and (options.srcnet is True or (options.srcnet is None and options.decoder == "vae"))
-        )
-
     @model_validator(mode="after")
     def validate_combinations(self) -> Self:
         """Validate run policy once, then attach group names to dataset errors."""
@@ -64,12 +53,6 @@ class TrainingConfig(BaseModel):
                 raise ValueError("Restoration PixelHead is unsupported for this family")
             if self.train.adapter is None and (self.train.include_layers or self.train.exclude_layers):
                 raise ValueError("PixelHead DiT layer selection requires a training adapter")
-        if self.method.restoration is not None and self.method.restoration.srcnet is True and not self.uses_vae_srcnet:
-            raise ValueError("srcnet=true selects the Z-Image VAE branch refiner")
-        if self.uses_vae_srcnet and any(
-            w % 8 or h % 8 for w, h in (group.resolution for group in self.dataset.groups.values())
-        ):
-            raise ValueError("VAE SRCnet restoration requires resolutions divisible by 8")
         validate_training_policy(self)
         validate_training_preview(self)
         for name, dataset in self.dataset.groups.items():

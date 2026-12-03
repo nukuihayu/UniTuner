@@ -20,7 +20,7 @@ from unituner.inference.publication import publish_images
 from unituner.inference.restoration.sigma import restoration_sigma
 from unituner.inference.restoration.vae import encode_restoration_image
 from unituner.logging import publish_result
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE, validate_srcnet_artifact
+from unituner.models.components.pixelhead_profiles import validate_pixelhead_artifact
 from unituner.models.components.restoration_pixelhead import RestorationPixelHead
 from unituner.models.minimax_h3.config.model import MiniMaxH3Config
 from unituner.models.minimax_h3.image import load_image_transformer
@@ -106,14 +106,14 @@ def restore(config: RestorationInferenceConfig, *, device: str) -> int:
                 path = Path(config.pixelhead_weights)
                 with TensorReader(path) as reader:
                     metadata = reader.metadata()
-                validate_srcnet_artifact(metadata, PIXELHEAD_ARCHITECTURE)
+                validate_pixelhead_artifact(metadata)
                 family = config.model.family.value
                 if metadata.get("unituner.restoration.pixelhead_family", family) != family:
                     raise ValueError("PixelHead weights belong to a different model family")
                 head = RestorationPixelHead(model.config.hidden_size, 32).to(selected).eval()
                 head.load_state_dict(dict(iter_tensors(path)), strict=True)
                 features = binding.restoration_features(low, text, tags, sigma=sigma, references=references)
-                decoded = head(features, pixels.unsqueeze(0).to(selected))
+                decoded = head(features)
             else:
                 result = binding.restore(low, text, tags, sigma=sigma, references=references)
                 decoded = vae.decode(result)[:, :, 0]

@@ -120,5 +120,5 @@ class RestorationPreviews:
                 caption = method.captions((pair,))
                 pixels = low.unsqueeze(0).to(device)
                 latent = method.encode(pixels)
-                restored = method.generate_pixels(pixels, latent, caption)[0]
+                restored = method.generate_pixels(latent, caption)[0]
                 save_image(_comparison(low, restored, high), self.directory / f"step-{update:08d}-{index:02d}.png")

@@ -35,7 +35,7 @@ def weights_path(
     update: int | None = None,
     encoder: bool = False,
     expert: Literal["low", "high"] = "low",
-    restoration: Literal["pixelhead", "srcnet", "adapter"] | None = None,
+    restoration: Literal["pixelhead", "adapter"] | None = None,
 ) -> Path:
     """Locate consumer weights independently of exact training continuation files."""
     suffix = "" if update is None else f"-{update:08d}"
@@ -57,16 +57,11 @@ def resume_path(config: TrainingConfig, update: int) -> Path:
 def required_weight_paths(config: TrainingConfig, *, update: int | None = None) -> list[Path]:
     """List required consumer exports in their publication order."""
     options = config.method.restoration
-    head = (
-        "srcnet" if config.uses_vae_srcnet else "pixelhead" if options is not None and options.uses_pixelhead else None
-    )
-    if head is not None:
+    if options is not None and options.uses_pixelhead:
         paths = []
         if config.train.adapter is not None:
             paths.append(weights_path(config, update=update, restoration="adapter"))
-        elif config.uses_vae_srcnet:
-            paths.append(weights_path(config, update=update))
-        paths.append(weights_path(config, update=update, restoration=head))
+        paths.append(weights_path(config, update=update, restoration="pixelhead"))
         return paths
     paths = [weights_path(config, update=update)]
     if config.wan_experts is not None:
