@@ -1,6 +1,6 @@
 """Check FLUX.2 packed flow math and exact adapter resume through compiled recomputation."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Literal
 
 import pytest
@@ -77,10 +77,14 @@ def advance(binding, optimizer, state):
 
 
 @pytest.mark.parametrize("variant", ["dev", "base", "distilled"])
-def test_flux2_binding_native_time_sign_interpolation_and_loss(variant):
+@pytest.mark.parametrize("musubi", [False, True])
+def test_flux2_binding_native_time_sign_interpolation_and_loss(variant, musubi):
     with TrainingSession() as session:
         binding, _, _ = build(session, "full", variant)
         inputs = request()
+        model_timestep = (inputs.sigma * 1000 + 1) / 1000 if musubi else inputs.sigma
+        if musubi:
+            inputs = replace(inputs, model_timestep=model_timestep)
         result = binding.predict(inputs)
         fraction = inputs.sigma[:, None, None, None]
         noisy = (1 - fraction) * inputs.latents + fraction * inputs.noise
@@ -93,7 +97,7 @@ def test_flux2_binding_native_time_sign_interpolation_and_loss(variant):
                 assert image.ids[0, 6:, 0].tolist() == [10, 10, 20, 20]
             guidance = torch.ones(1) if variant == "dev" else None
             prediction = binding.model(
-                image.tokens, image.ids, inputs.sigma[index : index + 1], context[None], ids[None], guidance
+                image.tokens, image.ids, model_timestep[index : index + 1], context[None], ids[None], guidance
             )
             predictions.append(unpack_image(prediction[0, :6], height=2, width=3))
         expected = torch.stack(predictions)

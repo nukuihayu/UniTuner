@@ -170,9 +170,11 @@ batch_size = 16
 | `dataset_validation_workers` | integer; 1..32 | `4` | 并行校验线程数，1 为串行；任务有界排队，不改变样本顺序和续训标识。 |
 | `lr_schedule` | "constant", "linear", "cosine" | `"constant"` | constant 固定、linear 线性衰减、cosine 余弦衰减；均支持 warmup。 |
 | `warmup_updates` | integer；≥ 0 | `0` | 学习率线性预热的有效更新数；必须小于 max_updates。 |
-| `timestep_sampling` | "shifted", "uniform" | `"shifted"` | Flow 训练默认使用各模型固定移位时间步；uniform 使用连续均匀 σ，不接受数值倍率。 |
+| `timestep_sampling` | "shifted", "uniform" | `"shifted"` | 支持此参数的 Flow 模型可选择模型固定网格或连续均匀 σ。 |
 
-图像／Wan 的 shifted 模式从 1000 点 FP32 网格均匀抽索引。默认倍率：FLUX.1／Z-Image 为 3，Wan 为 5，FLUX3 为 6.93，FLUX.2／Qwen／Qwen2.1／Krea2 使用 μ=0.8（倍率 exp(μ)），MOSS 为 1；Qwen 网格末端 σ=0.02。此选项不添加 loss 加权，也不改变推理时间表。H3 保留成对的音视频 shift，uniform 将有效训练倍率均设为 1。固定时间步图像恢复使用自己的 σ／校准配置。时间步类型参与续训身份，恢复训练时应保持一致。
+FLUX.1 和 FLUX.2 的 flow-matching 自动使用 Musubi 训练采样。采样按目标图像 token 数偏移连续 logit-normal σ，DiT 时间输入为 `(σ × 1000 + 1) / 1000`，嵌入 guidance 默认 1.0。请从这两类 Flow 配置中移除 `train.timestep_sampling`。旧固定采样的 checkpoint 可作为新训练的权重初始化。
+
+其他图像模型和 Wan 的 shifted 模式从 1000 点 FP32 网格均匀抽索引。Z-Image 倍率为 3，Wan 为 5，FLUX3 为 6.93，Qwen/Qwen2.1/Krea2 使用 μ=0.8（倍率 exp(μ)），MOSS 为 1。Qwen 网格末端 σ=0.02。H3 保留成对的音视频 shift，uniform 将两者设为 1。固定时间步图像恢复使用自己的 σ 和校准配置。采样策略参与续训身份。
 
 ## `train.adapter`
 

@@ -5,10 +5,10 @@ import math
 import pytest
 import torch
 
-from unituner.training.timesteps import sample_sigmas, training_sigma_grid
+from unituner.training.timesteps import sample_musubi_flux_sigmas, sample_sigmas, training_sigma_grid
 
 CPU = torch.device("cpu")
-FAMILIES = ("flux", "flux2", "flux3", "wan", "z-image", "qwen-image", "qwen-image-2-1", "moss-image", "krea2")
+FAMILIES = ("flux3", "wan", "z-image", "qwen-image", "qwen-image-2-1", "moss-image", "krea2")
 
 
 @pytest.mark.parametrize("family", FAMILIES)
@@ -18,8 +18,6 @@ def test_training_grid_matches_model_recipe(family):
     assert grid[0] == 1 and grid[-1] > 0
     assert torch.all(grid[:-1] > grid[1:])
     factor = {
-        "flux": 3,
-        "flux2": math.exp(0.8),
         "flux3": 6.93,
         "wan": 5,
         "z-image": 3,
@@ -30,8 +28,6 @@ def test_training_grid_matches_model_recipe(family):
     }[family]
     for index in (0, 100, 500, 999):
         u = 1 - index / 1000
-        if family == "flux":
-            u = 1 - index * (1 - 0.003 / 1.002) / 999
         expected = factor * u / (1 + (factor - 1) * u)
         if family.startswith("qwen-image"):
             minimum = factor * 0.001 / (1 + (factor - 1) * 0.001)
@@ -54,6 +50,19 @@ def test_sampling_replays_rng_and_preserves_expected_distribution(sampling):
     else:
         assert torch.isin(values, grid).all()
         assert values.mean().item() == pytest.approx(0.638, abs=0.01)
+
+
+@pytest.mark.parametrize("family,pack", [("flux", 2), ("flux2", 1)])
+@pytest.mark.parametrize("height,width,mu", [(16, 16, 0.5), (32, 64, 0.8033333333333333), (64, 64, 1.15)])
+def test_musubi_sampling_matches_logit_normal_shift(family, pack, height, width, mu):
+    latents = torch.empty(8, 2, height * pack, width * pack, dtype=torch.bfloat16)
+    with torch.random.fork_rng():
+        torch.manual_seed(38)
+        expected = torch.sigmoid(torch.randn(8) + mu)
+        torch.manual_seed(38)
+        actual = sample_musubi_flux_sigmas(latents, family)
+    assert actual.dtype == torch.float32
+    torch.testing.assert_close(actual, expected)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")

@@ -122,6 +122,8 @@ class TrainingAudit:
                 "posterior": restoration_config.posterior,
                 "not_applicable": ["timestep_sampling", "shift", "sigma_min", "sigma_max"],
             }
+        elif config.uses_musubi_flux_sampling:
+            noise = {"applicable": True, "sampling": "musubi", "implementation": "FLUX dynamic logit-normal shift"}
         else:
             noise = {
                 "applicable": True,
@@ -137,7 +139,10 @@ class TrainingAudit:
             "resume_audit": resume_audit,
             "model_references": config.model.model_dump(mode="json"),
         }
-        _write_json(self.directory / "resolved-config.json", config.model_dump(mode="json"))
+        resolved_config = config.model_dump(mode="json")
+        if config.uses_musubi_flux_sampling:
+            resolved_config["train"].pop("timestep_sampling")
+        _write_json(self.directory / "resolved-config.json", resolved_config)
         _write_json(
             self.directory / "runtime-info.json",
             {

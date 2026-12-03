@@ -1,6 +1,6 @@
 """Check FLUX adapters, native flow math and exact resumed double-stream recomputation."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Literal
 
 import pytest
@@ -93,10 +93,14 @@ def advance(binding, optimizer, state):
     )
 
 
-def test_flux_binding_native_clock_sign_and_packing():
+@pytest.mark.parametrize("musubi", [False, True])
+def test_flux_binding_native_clock_sign_and_packing(musubi):
     with TrainingSession() as session:
         binding, _, _ = build(session, "lora")
         inputs = request()
+        model_timestep = (inputs.sigma * 1000 + 1) / 1000 if musubi else inputs.sigma
+        if musubi:
+            inputs = replace(inputs, model_timestep=model_timestep)
         result = binding.predict(inputs)
         fraction = inputs.sigma[:, None, None, None]
         packed = pack_latents((1 - fraction) * inputs.latents + fraction * inputs.noise)
@@ -105,7 +109,7 @@ def test_flux_binding_native_clock_sign_and_packing():
             image_ids(2, 2, 3, device=torch.device("cpu")),
             inputs.captions,
             torch.zeros(2, 5, 3),
-            inputs.sigma,
+            model_timestep,
             inputs.pooled,
             inputs.guidance,
         )

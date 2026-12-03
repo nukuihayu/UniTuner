@@ -38,6 +38,12 @@ def validate_training_policy(config: "TrainingConfig") -> None:
             "train.timestep_sampling requires flow-matching",
             "Use method.restoration sigma/calibration for fixed-timestep restoration.",
         )
+    if config.uses_musubi_flux_sampling and "timestep_sampling" in config.train.model_fields_set:
+        raise ConfigRuleError(
+            "train.timestep_sampling",
+            "FLUX.1 and FLUX.2 flow training use Musubi sampling automatically",
+            "Remove train.timestep_sampling from the configuration.",
+        )
     if config.output.adapter_format == "diffusers" and config.train.adapter is not None:
         if config.model.family == ModelFamily.MINIMAX_H3_IMAGE:
             raise ConfigRuleError(

@@ -52,7 +52,10 @@ def build_resume_identity(
     # Cache execution is already pinned by dataset records, not training policy.
     exclusions: dict[str, bool | set[str]] = {"output": True, "preview": True, "cache": True, **fields}
     values = config.model_dump(mode="json", exclude=exclusions)
-    if (
+    if config.uses_musubi_flux_sampling:
+        values["train"].pop("timestep_sampling")
+        values["training_sigma_policy"] = "musubi/flux-dynamic-logit-normal/1"
+    elif (
         config.method.kind == "restoration"
         or (config.model.family == ModelFamily.MINIMAX_H3 and config.train.timestep_sampling == "shifted")
         or (config.model.family != ModelFamily.MINIMAX_H3 and config.train.timestep_sampling == "uniform")

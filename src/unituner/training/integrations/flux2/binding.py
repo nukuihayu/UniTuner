@@ -32,6 +32,7 @@ class Flux2FlowRequest:
     captions: tuple[Tensor, ...]
     references: tuple[tuple[Tensor, ...], ...] = ()
     guidance: float = 1.0
+    model_timestep: Tensor | None = None
 
 
 class Flux2Binding:
@@ -85,6 +86,7 @@ class Flux2Binding:
             raise ValueError("FLUX.2 Klein training does not consume embedded guidance")
         fraction = sigma.to(clean.dtype)[:, None, None, None]
         noisy = (1 - fraction) * clean + fraction * noise
+        model_timestep = sigma if request.model_timestep is None else request.model_timestep
         rows = []
         for index, target in enumerate(noisy):
             image = build_image_inputs(target, request.references[index] if request.references else ())
@@ -93,7 +95,7 @@ class Flux2Binding:
             prediction = self.model(
                 image.tokens,
                 image.ids,
-                sigma[index : index + 1],
+                model_timestep[index : index + 1],
                 captions.unsqueeze(0),
                 ids.unsqueeze(0),
                 guidance,

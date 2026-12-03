@@ -34,7 +34,7 @@ class TrainConfig(BaseModel):
     seed: int = 42
     timestep_sampling: Literal["shifted", "uniform"] = Field(
         default="shifted",
-        description="Flow training noise sampling: model-specific shifted timesteps or continuous uniform sigma",
+        description="Flow noise sampling for models with a configurable sampler: native shifted grid or continuous uniform",
     )
     skip_dataset_validation: bool = Field(
         default=False, description="Trust existing image caches and skip full dataset content validation at startup"

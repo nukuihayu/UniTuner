@@ -39,6 +39,7 @@ class FluxFlowRequest:
     pooled: Tensor
     guidance: Tensor | None
     condition: FluxCondition | None = None
+    model_timestep: Tensor | None = None
 
 
 class FluxBinding:
@@ -61,7 +62,14 @@ class FluxBinding:
         return adapter_projections(self.model)
 
     def cached_step(
-        self, records: list[ImageCacheRecord], noise: Tensor, sigma: Tensor, *, guidance: float, latents: Tensor | None = None
+        self,
+        records: list[ImageCacheRecord],
+        noise: Tensor,
+        sigma: Tensor,
+        *,
+        guidance: float,
+        latents: Tensor | None = None,
+        model_timestep: Tensor | None = None,
     ) -> StepResult:
         """Assemble native cached text/conditions and reuse the same flow step.
 
@@ -106,7 +114,9 @@ class FluxBinding:
             if self.model.config.guidance_embed
             else None
         )
-        return self.step(FluxFlowRequest(latents, noise, sigma, captions, batch_latents(pooled), vector, condition))
+        return self.step(
+            FluxFlowRequest(latents, noise, sigma, captions, batch_latents(pooled), vector, condition, model_timestep)
+        )
 
     def restore(self, low_latents: Tensor, captions: FluxTextFeatures, *, sigma: float) -> Tensor:
         """Restore native latents with the direct mid-timestep Euler method."""
@@ -118,7 +128,7 @@ class FluxBinding:
         Match the original interpolation, pack channel-row-column 2x2 cells,
         append explicit variant conditions and discard reference predictions.
         Inputs and RNG are caller-owned; no automatic conditioning or normalization
-        is invented. Sigma is finite in [0,1], with no scheduler time offset.
+        is invented. Sigma is finite in [0,1]. An explicit model timestep affects only the DiT input.
         """
         clean, noise, sigma = request.latents, request.noise, request.sigma
         if clean.ndim != 4 or noise.shape != clean.shape or noise.device != clean.device or noise.dtype != clean.dtype:
@@ -140,7 +150,7 @@ class FluxBinding:
             inputs.ids,
             request.captions,
             txt_ids,
-            sigma,
+            sigma if request.model_timestep is None else request.model_timestep,
             request.pooled,
             request.guidance,
             control_lengths=inputs.control_lengths,

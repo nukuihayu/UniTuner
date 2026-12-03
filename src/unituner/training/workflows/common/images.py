@@ -57,7 +57,7 @@ from unituner.training.optimizers.adamw import create_adamw
 from unituner.training.output import publish_latest_weights, required_weight_paths, weights_path
 from unituner.training.parameters import ParameterGroup, ParameterInstallation
 from unituner.training.session import TrainingSession
-from unituner.training.timesteps import sample_sigmas, training_sigma_grid
+from unituner.training.timesteps import sample_musubi_flux_sigmas, sample_sigmas, training_sigma_grid
 from unituner.training.workflows.common.batches import batch_latents
 
 type PreviewWriter = Callable[
@@ -135,8 +135,11 @@ def train(
     if device.type == "cuda" and device.index is None:
         device = torch.device("cuda", torch.cuda.current_device())
     torch.manual_seed(config.train.seed)
+    musubi_sampling = config.uses_musubi_flux_sampling
     sigma_grid = (
-        None if restoration else training_sigma_grid(config.model.family, config.train.timestep_sampling, device=device)
+        None
+        if restoration or musubi_sampling
+        else training_sigma_grid(config.model.family, config.train.timestep_sampling, device=device)
     )
     if not restoration and config.train.skip_dataset_validation:
         status("[train] Indexing trusted image caches (full dataset validation skipped)")
@@ -431,7 +434,14 @@ def train(
                     )
                 consumed += len(records)
                 noise = _sample_cached_noise(records) if latents is None else torch.randn_like(latents)
-                sigma = sample_sigmas(len(records), device=device, grid=sigma_grid)
+                model_timestep = None
+                if musubi_sampling:
+                    assert latents is not None
+                    sigma = sample_musubi_flux_sigmas(latents, config.model.family)
+                    # Musubi offsets the DiT time without adding the offset to the noise fraction.
+                    model_timestep = (sigma * 1000 + 1) / 1000
+                else:
+                    sigma = sample_sigmas(len(records), device=device, grid=sigma_grid)
                 if isinstance(binding, QwenImageBinding):
                     del latents
                     yield binding.cached_step(
@@ -448,8 +458,9 @@ def train(
                         records,
                         noise,
                         sigma,
-                        guidance=3.5 if config.method.guidance is None else config.method.guidance,
+                        guidance=1.0 if config.method.guidance is None else config.method.guidance,
                         latents=latents,
+                        model_timestep=model_timestep,
                     )
                     del records, latents, noise, sigma
                     continue
@@ -462,6 +473,7 @@ def train(
                             tuple(record.caption for record in records),
                             tuple(record.references for record in records),
                             guidance=1.0 if config.method.guidance is None else config.method.guidance,
+                            model_timestep=model_timestep,
                         )
                     )
                     del records, latents, noise, sigma

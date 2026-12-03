@@ -170,9 +170,11 @@ Alternatively pass `--cache.batch-size 16` to the cache command. Shared training
 | `dataset_validation_workers` | integer; 1..32 | `4` | Concurrent validation workers; 1 is serial. Bounded prefetch preserves sample order and resume identity. |
 | `lr_schedule` | "constant", "linear", "cosine" | `"constant"` | constant, linear decay or cosine decay; all support warmup. |
 | `warmup_updates` | integer；≥ 0 | `0` | Effective updates for linear LR warmup; must be smaller than max_updates. |
-| `timestep_sampling` | "shifted", "uniform" | `"shifted"` | Flow training uses each model's fixed shifted schedule by default; uniform selects continuous unshifted sigma. Numeric shift overrides are not accepted. |
+| `timestep_sampling` | "shifted", "uniform" | `"shifted"` | Selects the model grid or continuous uniform sigma for models with a configurable flow sampler. |
 
-Image/Wan shifted sampling draws uniform indices from a 1000-point FP32 grid. Defaults: FLUX.1/Z-Image shift=3, Wan=5, FLUX3=6.93, FLUX.2/Qwen/Qwen2.1/Krea2 μ=0.8 (factor exp(μ)), MOSS=1. Qwen grids end at σ=0.02. This option does not add loss weighting or change inference schedules. H3 keeps its paired video/audio shifts; uniform sets both effective training shifts to 1. Fixed-timestep restoration uses its own sigma/calibration settings. Sampling type is part of resume identity; keep it unchanged when resuming.
+FLUX.1 and FLUX.2 flow matching automatically use Musubi training sampling. The target image token count shifts a continuous logit-normal sigma. DiT time is `(sigma * 1000 + 1) / 1000`, and embedded guidance defaults to 1.0. Remove `train.timestep_sampling` from FLUX.1 and FLUX.2 flow configurations. Weights trained with the former fixed schedule can initialize a new run.
+
+For the remaining image families and Wan, shifted sampling draws uniform indices from a 1000-point FP32 grid. Factors are 3 for Z-Image, 5 for Wan, 6.93 for FLUX3, exp(0.8) for Qwen/Qwen2.1/Krea2, and 1 for MOSS. Qwen grids end at sigma 0.02. H3 retains separate video and audio shifts, both set to 1 in uniform mode. Fixed-timestep restoration uses its own sigma and calibration settings. The training sampling policy is part of resume identity.
 
 ## `train.adapter`
 

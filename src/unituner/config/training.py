@@ -20,6 +20,7 @@ from unituner.config.training_validation import (
     validate_training_preview,
 )
 from unituner.config.wan_experts import WanExpertTrainingConfig
+from unituner.models.catalog import ModelFamily
 from unituner.models.components.pixelhead_profiles import PIXELHEAD_FAMILIES
 
 
@@ -38,6 +39,11 @@ class TrainingConfig(BaseModel):
     output: OutputConfig = Field(default_factory=OutputConfig)
     preview: PreviewConfig | None = None
     wan_experts: WanExpertTrainingConfig | None = None
+
+    @property
+    def uses_musubi_flux_sampling(self) -> bool:
+        """Select the native training policy for FLUX.1 and FLUX.2 flow matching."""
+        return self.method.kind == "flow-matching" and self.model.family in (ModelFamily.FLUX, ModelFamily.FLUX2)
 
     @model_validator(mode="after")
     def validate_combinations(self) -> Self:
