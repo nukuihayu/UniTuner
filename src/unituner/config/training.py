@@ -48,6 +48,8 @@ class TrainingConfig(BaseModel):
     @model_validator(mode="after")
     def validate_combinations(self) -> Self:
         """Validate run policy once, then attach group names to dataset errors."""
+        if self.model.family == ModelFamily.SRCNET:
+            raise ValueError("model.family='srcnet' is supported only by restore")
         if self.method.kind == "restoration" and len({group.resolution for group in self.dataset.groups.values()}) != 1:
             raise ConfigRuleError(
                 "dataset.groups",

@@ -17,6 +17,7 @@ class ModelFamily(StrEnum):
     QWEN_IMAGE = "qwen-image"
     QWEN_IMAGE_2_1 = "qwen-image-2-1"
     KREA2 = "krea2"
+    SRCNET = "srcnet"
     WAN = "wan"
     MINIMAX_H3 = "minimax-h3"
     MINIMAX_H3_IMAGE = "minimax-h3-image"
@@ -247,7 +248,9 @@ def image_generation_provider(family: ModelFamily) -> str:
 
 
 def image_restoration_provider(family: ModelFamily) -> str:
-    """Use the shared restorer unless the model owns a different latent protocol."""
+    """Select the restorer for the declared input protocol."""
+    if family == ModelFamily.SRCNET:
+        return "unituner.models.srcnet:restore"
     return (
         IMAGE_APPLICATIONS[family]["restore"]
         if family in IMAGE_APPLICATIONS

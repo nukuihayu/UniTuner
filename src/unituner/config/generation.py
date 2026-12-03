@@ -8,6 +8,7 @@ from unituner.adapters.config import AdapterConfig
 from unituner.config.model import ModelConfig
 from unituner.config.runtime import RuntimeConfig
 from unituner.config.sampling import SamplingConfig, validate_image_sampling
+from unituner.models.catalog import ModelFamily
 
 
 class GenerationAdapterConfig(BaseModel):
@@ -31,6 +32,8 @@ class GenerationConfig(BaseModel):
     @model_validator(mode="after")
     def validate_sampling(self) -> Self:
         """Validate native family controls without loading artifacts."""
+        if self.model.family == ModelFamily.SRCNET:
+            raise ValueError("model.family='srcnet' is supported only by restore")
         validate_image_sampling(
             self.sampling, family=self.model.family, variant=self.model.variant, version=self.model.version
         )

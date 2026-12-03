@@ -1,4 +1,4 @@
-"""Declare one-step image restoration inputs without importing compute backends."""
+"""Declare image restoration inputs without importing compute backends."""
 
 from typing import Literal, Self
 
@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from unituner.config.generation import GenerationAdapterConfig
 from unituner.config.model import ModelConfig
 from unituner.config.runtime import RuntimeConfig
+from unituner.config.text import DEFAULT_TEXT_CONFIG
 from unituner.models.catalog import ModelFamily
 from unituner.models.components.pixelhead_profiles import PIXELHEAD_FAMILIES
 
@@ -23,6 +24,7 @@ class RestorationInferenceConfig(BaseModel):
     runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
     model: ModelConfig
     input: str = Field(min_length=1)
+    base_image: str | None = Field(default=None, min_length=1)
     output: str = Field(min_length=1)
     prompt: str = ""
     attention_backend: Literal["torch", "kitchen-int8"] = "torch"
@@ -41,6 +43,24 @@ class RestorationInferenceConfig(BaseModel):
 
     @model_validator(mode="after")
     def validate_references(self) -> Self:
+        if self.model.family == ModelFamily.SRCNET:
+            if self.model.variant != "base" or self.base_image is None:
+                raise ValueError("SRCnet requires model.variant='base' and base_image")
+            if (
+                self.sigma is not None
+                or self.adapter is not None
+                or self.uses_pixelhead
+                or self.pixelhead_weights is not None
+                or self.encoder_weights is not None
+                or self.reference_images
+                or self.prompt
+                or self.attention_backend != "torch"
+                or self.model.text != DEFAULT_TEXT_CONFIG
+                or any((self.model.vae, self.model.text_encoder, self.model.assets))
+            ):
+                raise ValueError("SRCnet restore accepts RGB inputs and model.weights without diffusion options")
+        elif self.base_image is not None:
+            raise ValueError("base_image requires model.family='srcnet'")
         if self.uses_pixelhead and self.model.family not in PIXELHEAD_FAMILIES:
             raise ValueError("Restoration PixelHead is unsupported for this family")
         if self.uses_pixelhead and self.pixelhead_weights is None:
