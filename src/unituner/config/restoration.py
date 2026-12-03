@@ -39,8 +39,7 @@ class RestorationConfig(BaseModel):
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    pixelhead: bool = False
-    decoder: Literal["vae", "pixelhead"] | None = None
+    decoder: Literal["vae", "pixelhead"] = "vae"
     midtimestep: int = Field(default=244, ge=1, le=998)
     sigma: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
     calibrate: bool = False
@@ -67,8 +66,8 @@ class RestorationConfig(BaseModel):
 
     @property
     def uses_pixelhead(self) -> bool:
-        """Resolve the explicit decoder or the legacy PixelHead flag."""
-        return self.pixelhead if self.decoder is None else self.decoder == "pixelhead"
+        """Return whether restoration uses the learned pixel decoder."""
+        return self.decoder == "pixelhead"
 
     @model_validator(mode="after")
     def validate_calibration(self) -> Self:

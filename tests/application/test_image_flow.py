@@ -966,11 +966,7 @@ num_images = 1
         assert not dit_artifact.exists()
     assert len(list((root / "run/previews").glob("*.png"))) == 3
     assert (root / "model.safetensors").read_bytes() == original_model
-    training.write_text(
-        content.replace((root / "run").as_posix(), (root / "resumed").as_posix()).replace(
-            'decoder = "pixelhead"', "pixelhead = true"
-        )
-    )
+    training.write_text(content.replace((root / "run").as_posix(), (root / "resumed").as_posix()))
     assert (
         main_with_local_tokenizers(
             ["train", str(training), "--resume", str(root / "run/resume/model.state-00000001.safetensors")]
@@ -1021,7 +1017,9 @@ num_images = 1
         return original_decode(self, latents)
 
     monkeypatch.setattr(ZImageVAE, "decode", count_decode)
-    vae_config = config.model_copy(update={"decoder": "vae", "pixelhead_weights": "unused.safetensors"})
+    with pytest.raises(ValueError, match="pixelhead_weights requires decoder"):
+        type(config).model_validate({**config.model_dump(), "decoder": "vae"})
+    vae_config = config.model_copy(update={"decoder": "vae", "pixelhead_weights": None})
     assert restore(vae_config, device="cpu") == 0
     assert len(decoder_calls) == 1
     with Image.open(root / "restored.png") as result:
