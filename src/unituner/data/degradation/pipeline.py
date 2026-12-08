@@ -553,19 +553,21 @@ def degrade_pair(
     streams = [np.random.default_rng(child) for child in np.random.SeedSequence(seed).spawn(16)]
     image = high.detach().permute(1, 2, 0).numpy().copy()
     height, width = image.shape[:2]
-    upstream = settings.upstream_rotation
+    fixed_8x = settings.recipe == "omgsr_sr_8x"
+    upstream = fixed_8x or settings.upstream_rotation
     first, second = _upstream_stages() if upstream else (settings.first, settings.second)
-    upstream_scale = 4.0 if (height, width) == (512, 512) else 8.0
+    small_profile = not fixed_8x and (height, width) == (512, 512)
+    upstream_scale = 4.0 if small_profile else 8.0
     scale = upstream_scale if upstream else _sample_scale(settings.scale, streams[12])
     target = (max(1, int(height / scale)), max(1, int(width / scale)))
-    profile = _kernel_profile(512 if (height, width) == (512, 512) else 1024)
+    profile = _kernel_profile(512 if small_profile else 1024)
 
     def record(op: str, value: Pixels, **params) -> None:
         if trace is not None:
             trace.append({"op": op, "shape": list(value.shape[:2]), **params})
 
     if upstream:
-        record("source", image, scale=scale, target=list(target), recipe="adabridge_dnf_omgsr")
+        record("source", image, scale=scale, target=list(target), recipe=settings.recipe or "adabridge_dnf_omgsr")
     elif isinstance(settings.scale, tuple):
         record("source", image, scale=scale, scale_range=list(settings.scale), target=list(target))
     else:
@@ -662,7 +664,8 @@ def degrade_pair(
                 case 3:
                     value = image_ops.adjust_hue(value, float(rng.uniform(*settings.hue)))
     image = value.permute(1, 2, 0).contiguous().numpy()
-    mode = str(streams[11].choice(_LEGACY_ALIGNMENT_MODES if upstream else _RESIZE_MODES))
+    alignment_modes = _LEGACY_ALIGNMENT_MODES if settings.upstream_rotation else _RESIZE_MODES
+    mode = str(streams[11].choice(_REAL_ESRGAN_RESIZE_MODES if fixed_8x else alignment_modes))
     image = _resize(image, height, width, streams[11], mode=mode, upstream=upstream)
     record("alignment", image, mode=mode)
     isp_rng = streams[15]

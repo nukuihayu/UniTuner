@@ -444,6 +444,21 @@ def test_calibration_tiles_cover_edges_and_degrade_after_crop(tmp_path, shape, s
     assert torch.equal(before, torch.get_rng_state())
 
 
+def test_fixed_omgsr_8x_recipe_on_rectangular_grid():
+    config = DegradationConfig(enabled=True, recipe="omgsr_sr_8x")
+    high = torch.rand(3, 128, 192)
+    modes = set()
+    for seed in range(12):
+        trace = []
+        low, target = degrade_pair(high, config, seed, trace=trace)
+        assert torch.equal(target, high) and low.shape == high.shape
+        assert trace[0]["recipe"] == "omgsr_sr_8x" and trace[0]["target"] == [16, 24]
+        assert [e["codec"] for e in trace if e["op"] == "compression"] == ["diffjpeg", "diffjpeg"]
+        assert [e["stage"] for e in trace if e["op"] == "noise"] == [1, 2]
+        modes.add(next(e["mode"] for e in trace if e["op"] == "alignment"))
+    assert modes == {"area", "bilinear", "bicubic"}
+
+
 @pytest.mark.parametrize("size, scale", [(512, 4), (1024, 8)])
 def test_upstream_rotation_uses_only_merged_omgsr_recipe(monkeypatch, size, scale):
     def fail_if_legacy_scale_is_sampled(*args):

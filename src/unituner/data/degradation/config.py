@@ -191,6 +191,7 @@ class DegradationConfig(DistributionConfig, frozen=True):
 
     enabled: bool = False
     scale: Scale = 4.0
+    recipe: Literal["omgsr_sr_8x"] | None = Field(default=None, exclude_if=lambda value: value is None)
     upstream_rotation: bool = Field(default=False, exclude_if=lambda value: not value)
     extreme: ExtremeDegradationConfig | None = Field(default=None, exclude_if=lambda value: value is None)
     first: StageConfig = Field(default_factory=StageConfig)
@@ -213,6 +214,8 @@ class DegradationConfig(DistributionConfig, frozen=True):
 
     @model_validator(mode="after")
     def validate_hue(self) -> Self:
+        if self.recipe and (self.upstream_rotation or self.extreme is not None):
+            raise ValueError("omgsr_sr_8x cannot be combined with rotation or extreme degradation")
         if not -0.5 <= self.hue[0] <= self.hue[1] <= 0.5:
             raise ValueError("Hue range must be ordered within [-0.5,0.5]")
         return self
