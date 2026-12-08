@@ -59,7 +59,7 @@ kind = "restoration"
 
 [method.restoration]
 decoder = "pixelhead"
-sigma = 0.121
+midtimestep = 121
 calibrate = false
 encoder_rank = 0
 dino_weights = "/root/autodl-fs/data/resource/models/omgsr_facesrv4_general_face_crop1024/dinov3/dinov3_convnext_large_pretrain_lvd1689m-61fa432d.pth"
