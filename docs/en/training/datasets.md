@@ -170,36 +170,15 @@ The switch itself does not change resume identity, allowing unchanged data to re
 
 ### Synthetic super-resolution degradation
 
-The default uses Trainer's two-stage structure with signal-dependent camera ISO noise calibrated to the original OMGSR Gaussian noise energy at midgray; 10% of ISO draws use 1.5 times the noise amplitude. After shared cropping/flipping, original HQ remains the supervision target:
+All synthetic restoration groups use the OMGSR 1024 two-stage recipe. Set a fixed scale from 1 to 16, or a continuous per-sample range (`scale = [4.0, 8.0]`). All crop sizes use 11–41 pixel kernels, Gaussian/Poisson noise, and DiffJPEG twice. Resizes use centered integer grids. Remove legacy rotation, extreme and stage overrides before loading an old config. Recalibrate and start a new training run when migrating.
 
-1. Stage one contains blur/sinc, resizing, Gaussian/Poisson/ISO noise and mixed compression; shuffle the whole stage with 80% probability.
-2. Stage two shuffles optional blur/sinc, resizing and noise with 90% probability, then applies mixed compression so raw ISO noise does not pass directly to the output.
-3. Resize to the native LQ grid and apply optional sinc. Each stage compresses once, giving two compression passes in total.
-4. Resize to HQ, then clip and quantize to 8-bit.
-
-Every resize chooses area, bilinear, bicubic or nearest equally, using actual integer dimensions to define pixel coordinates. Bilinear/bicubic use `align_corners=false`; area integrates exact pixel overlap; nearest samples pixel centers and averages exact ties to avoid directional shifts. Stage two computes `int(H / scale * factor)` and `int(W / scale * factor)` directly, avoiding double rounding.
-
-
-Set `upstream_rotation = true` under a synthetic group's `degradation` table to select the merged AdaBridge-SR / DNF-SR / OMGSR recipe. It uses 4× at 512×512 and 8× otherwise. Resizing aligns to actual integer-grid pixel centers, with exact pixel overlap for area interpolation. The recipe replaces the legacy `scale`, per-stage, and color settings for that group. Changing the recipe changes the training distribution and resume identity.
-
-Add `[dataset.groups.<group>.degradation.extreme]` to opt into a BSRGAN-inspired extreme-scale recipe. `probability = 0.15` selects it for 15% of that group's samples and leaves the other samples on the original recipe. With `scale = 16` and `intermediate_scale = 4`, 1024×1024 passes through 256×256 and native 64×64 before centered bicubic alignment. `shuffle_probability` governs the order of blur, correlated RGB Gaussian noise, encoded JPEG, and the intermediate resize. The final downsample always follows all four operations. Tune `blur_sigma`, `gaussian_sigma`, `rgb_correlation`, `jpeg_quality`, and `resize_mode` independently. The recipe and its parameters are part of the resume dataset identity. Set `secondary_scale` to use the same BSRGAN-inspired pipeline for the remaining samples. For example, `scale = 12`, `secondary_scale = 8`, and `probability = 0.5` select both scales equally.
+HYPIR USM sharpens the cropped HQ before synthetic degradation. The sharpened image supplies both the supervision target and the source for generating LQ.
 
 ```toml
 [dataset.groups.synthetic.degradation]
 enabled = true
-scale = 4.0
+scale = 8.0
 ```
-
-Stage resize ranges are [0.5,1.3]/[0.8,1.1], with up/down/keep probabilities [0.15,0.75,0.10]/[0.25,0.45,0.30]; downsampling factors are bounded below by 1/scale. `scale` defaults to 4x and accepts a fixed value in 1..16 or a deterministic continuous per-sample range such as `[4.0,8.0]`.
-
-Gaussian/Poisson/ISO probabilities are [0.30,0.20,0.50]/[0.25,0.15,0.60]; gray noise probability is 25% in both stages. Gaussian sigma is [1,10]/[1,8], and Poisson amplitude is [0.05,1.2]/[0.05,1]. ISO shot ranges are [0.0008,0.015]/[0.001,0.02], read ranges [0.0001,0.006]/[0.0002,0.008], and red/blue gains [0.92,1.15]/[0.9,1.2]. `gaussian_probability` and `iso_probability` are absolute probabilities; the remainder selects Poisson.
-
-JPEG/WebP/JPEG2000 probabilities are [0.65,0.25,0.10]/[0.60,0.30,0.10]. Encoder ranges are JPEG [45,98]/[40,100], WebP [50,95]/[45,95], and JPEG2000 [65,90]/[60,95]. JPEG2000 values are OpenCV COMPRESSION_X1000 parameters, not JPEG quality scores. Axes smaller than 32 pixels receive reflection padding before encoding and are cropped back afterward. All three codecs preserve RGB channel semantics.
-
-512×512 crops use odd kernels 7..21; other shapes use 11..41, padded to maximum support. Six mixed-blur probabilities are [0.50,0.25,0.10,0.05,0.07,0.03], with sigma [0.2,2.2]/[0.2,1.0]. Second blur runs 35%; conditional sinc replacement is 15% per stage, final sinc 70%.
-
-Training and calibration share `degrade_pair`, returning aligned LQ and unchanged HQ. Recalibrate after changing the recipe; different degradation policies cannot resume as an exact continuation.
-
 
 ## Editing, references, masks and layers
 

@@ -431,80 +431,10 @@ Diffusers 使用 `transformer.<官方投影路径>.lora_A.weight/lora_B.weight`�
 
 ## `DegradationConfig`
 
-在此配置 Trainer 合成退化。完整配方见[数据集指南](datasets.md)。
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
+| Field | Default | Meaning |
 | --- | --- | --- |
-| `enabled` | `false` | Enable synthetic degradation / 启用合成退化 |
-| `scale` | `4.0` | 固定 1～16，或 `[min,max]` 按样本连续采样；整数目标网格避免相位偏移 / Fixed 1..16 or continuous per-sample `[min,max]` |
-| `first / second` | `subtable` | StageConfig / SecondStageConfig |
-| `final_sinc_probability` | `0.8` | Final sinc on native LQ, before alignment / 对齐放大前的 LQ sinc |
-| `gray_probability / color_jitter_probability` | `0 / 0` | Optional output augmentation / 输出增强 |
-| `brightness / contrast / saturation / hue` | `[0.5,1.5] / [0.5,1.5] / [0,1.5] / [-0.1,0.1]` | Ranges for enabled color jitter / 已启用颜色增强的范围 |
-
-## `StageConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `blur / noise / compression` | `subtable` | BlurConfig / NoiseConfig / CompressionConfig |
-| `sinc_probability` | `0.15` | Conditional sinc replacement probability / sinc 替换概率 |
-| `resize_probabilities / resize_range` | `[0.20,0.70,0.10] / [0.5,1.5]` | Trainer 升降保持；按实际整数 size 插值 |
-| `random_order_probability` | `0.8` | Shuffle the entire stage / 打乱整个阶段 |
-
-## `SecondStageConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `blur / noise / compression` | `subtable` | SecondBlurConfig / SecondNoiseConfig / SecondCompressionConfig |
-| `blur_probability / sinc_probability` | `0.35 / 0.15` | No scale-dependent probability attenuation / 不随倍率衰减概率 |
-| `resize_probabilities / resize_range` | `[0.25,0.45,0.30] / [0.8,1.2]` | 相对原生 LQ；允许低于原生 LQ 后再放大 |
-| `random_order_probability` | `0.9` | Shuffle blur/resize/noise before compression. For half of shuffled samples, defer noise until after final alignment / 压缩前打乱模糊、缩放和加噪，参与乱序的样本有一半将加噪移到最终对齐之后 |
-
-## `BlurConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `sigma` | `[0.2,2.2]` | Uniform Trainer pixel sigma / Trainer 像素 sigma |
-| `probabilities` | `[0.50,0.25,0.10,0.05,0.07,0.03]` | Isotropic/anisotropic Gaussian, generalized, plateau / 各向同性与异性六类 |
-| `generalized_beta / plateau_beta` | `[0.5,4] / [1,2]` | Official beta distributions / 官方 beta 分布 |
-
-## `SecondBlurConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `sigma` | `[0.2,1.0]` | All other settings inherited from BlurConfig / 其余继承 |
-
-## `NoiseConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `gaussian_probability / iso_probability` | `0.30 / 0.50` | Gaussian 与 ISO 的绝对概率；剩余概率为 Poisson |
-| `gaussian_sigma / poisson_scale` | `[1,15] / [0.05,2.0]` | Trainer standard deviation (8-bit units) / Poisson amplitude / Trainer 幅度 |
-| `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.00002,0.0025] / [0.000005,0.0009] / [0.92,1.15]` | Signal-dependent ISO variance: signal * shot + read; midgray energy near OMGSR Gaussian / read 为方差，中灰能量接近 OMGSR 高斯噪声 |
-| `iso_strong_probability / iso_strong_scale` | `0.10 / 1.5` | Given ISO, 10% of draws multiply noise amplitude by 1.5 / 选中 ISO 后，10% 概率将噪声幅度乘以 1.5 |
-| `gray_probability` | `0.40` | 三种噪声的灰度概率 |
-
-## `SecondNoiseConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `gaussian_probability / iso_probability` | `0.25 / 0.60` | Gaussian / ISO; remainder Poisson / 余量为 Poisson |
-| `gaussian_sigma / poisson_scale` | `[1,12] / [0.05,1]` | Other fields inherited / 其余继承 |
-| `iso_shot_noise / iso_read_noise / iso_color_gain` | `[0.00002,0.0016] / [0.000005,0.00065] / [0.9,1.2]` | Milder ISO variance at low resolution / 低分辨率阶段采用更低的 ISO 方差 |
-
-## `CompressionConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `codec_probabilities` | `[0.75,0.25]` | JPEG / WebP |
-| `jpeg_quality / webp_quality` | `[60,95] / [50,95]` | OpenCV encoder quality / 编码质量 |
-
-## `SecondCompressionConfig`
-
-| Field / 字段 | Default / 默认 | Meaning / 说明 |
-| --- | --- | --- |
-| `codec_probabilities` | `[0.70,0.30]` | JPEG / WebP |
-| `jpeg_quality / webp_quality` | `[60,100] / [45,95]` | Second-stage encoder quality / 第二阶段编码质量 |
+| `enabled` | `false` | Enable OMGSR 1024 synthetic degradation |
+| `scale` | `8.0` | Fixed 1–16 or uniform range `[min,max]` |
 
 ## `restore` 独立命令
 

@@ -45,9 +45,7 @@ horizontal_flip_probability = 0.5
 # 启用该组的合成退化；真实 LQ 配对任务不添加此表。
 # Enable synthetic degradation for this group; omit this table for real paired LQ data.
 enabled = true
-# 由抽到的上游配方决定退化倍率。
-# The selected upstream recipe determines the degradation scale.
-upstream_rotation = true
+scale = 8.0
 
 [method]
 kind = "restoration"
