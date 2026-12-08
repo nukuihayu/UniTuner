@@ -27,7 +27,6 @@ from unituner.execution.installation import (
 from unituner.execution.precision import resolve_training_precision
 from unituner.execution.runtime import runtime_scope
 from unituner.models.catalog import ModelFamily
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
 from unituner.models.minimax_h3.config.model import MiniMaxH3Config
 from unituner.models.minimax_h3.image import load_image_transformer, save_image_transformer
 from unituner.models.minimax_h3.image_cache import load_image_manifest, read_image_record, validate_image_entry
@@ -176,29 +175,21 @@ def train_minimax_h3_image(config: TrainingConfig, *, device: torch.device, resu
         alignment = install_objectives(
             model, binding.regions, config.method, session=session, targets=representation_targets, device=device
         )
-        pixelhead = config.method.restoration is not None and config.method.restoration.uses_pixelhead
-        installation = None
-        if pixelhead and adapter is None:
-            model.eval().requires_grad_(False)
-        else:
-            installation = session.own(
-                ParameterInstallation(
-                    model,
-                    adapter=adapter,
-                    targets=binding.adapter_targets() if adapter is not None else None,
-                    adapter_device=device,
-                    adapter_dtype=torch.float32,
-                    include_layers=config.train.include_layers,
-                    exclude_layers=config.train.exclude_layers,
-                )
+        installation = session.own(
+            ParameterInstallation(
+                model,
+                adapter=adapter,
+                targets=binding.adapter_targets() if adapter is not None else None,
+                adapter_device=device,
+                adapter_dtype=torch.float32,
+                include_layers=config.train.include_layers,
+                exclude_layers=config.train.exclude_layers,
             )
+        )
         if execution.offloads_frozen_weights:
             session.own(FrozenModelPlacement(model, binding.regions, device=device))
         method = MiniMaxH3ImageRestoration(config, binding, device, session) if restoration else None
-        groups = () if installation is None else installation.plan.groups
-        if method is not None and method.pixelhead is not None:
-            groups += (ParameterGroup("pixelhead", tuple(method.pixelhead.parameters())),)
-        groups += (
+        groups = installation.plan.groups + (
             (ParameterGroup("encoder", tuple(method.encoder.parameters())),)
             if method is not None and method.encoder is not None
             else ()
@@ -209,9 +200,7 @@ def train_minimax_h3_image(config: TrainingConfig, *, device: torch.device, resu
             groups, lr=config.train.learning_rate, weight_decay=config.train.weight_decay, config=config.train.optimizer
         )
         optimizers = {"generator": optimizer} if restoration else optimizer
-        modules = {"model": model}
-        if installation is not None:
-            modules["adapter"] = installation.branches
+        modules = {"model": model, "adapter": installation.branches}
         if alignment is not None and alignment.projection is not None:
             modules["repa"] = alignment.projection
         if method is not None:
@@ -223,7 +212,7 @@ def train_minimax_h3_image(config: TrainingConfig, *, device: torch.device, resu
                     weight_decay=config.train.weight_decay,
                     config=config.train.optimizer,
                 )
-        record_context(config, () if installation is None else installation.plan.target_names, identity)
+        record_context(config, installation.plan.target_names, identity)
         state = RunState()
         if resume is not None:
             cursor = restore_checkpoint(
@@ -297,31 +286,16 @@ def train_minimax_h3_image(config: TrainingConfig, *, device: torch.device, resu
                             "unituner.encoder.rank": str(method.options.encoder_rank),
                         },
                     )
-                if method.pixelhead is not None:
-                    save_tensors(
-                        method.pixelhead.state_dict(),
-                        weights_path(config, update=update, restoration="pixelhead"),
-                        dtype=FLOAT_DTYPES[config.output.save_precision],
-                        metadata={
-                            **metadata,
-                            "unituner.restoration.head": PIXELHEAD_ARCHITECTURE,
-                            "unituner.restoration.pixelhead_family": config.model.family.value,
-                            "unituner.restoration.pixelhead_joint": "dit-adapter"
-                            if adapter is not None
-                            else "head-only",
-                        },
-                    )
-            if adapter is None and not pixelhead:
+            if adapter is None:
                 save_image_transformer(
                     model,
                     weights_path(config, update=update),
                     metadata=metadata,
                     dtype=FLOAT_DTYPES[config.output.save_precision],
                 )
-            elif adapter is not None:
-                assert installation is not None
+            else:
                 publish_adapter(
-                    weights_path(config, update=update, restoration="adapter" if pixelhead else None),
+                    weights_path(config, update=update),
                     branches=installation.branches,
                     target_names=installation.plan.target_names,
                     adapter=adapter,

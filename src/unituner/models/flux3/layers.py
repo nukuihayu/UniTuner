@@ -2,7 +2,6 @@
 """Compute native bias-free FLUX3 attention/SwiGLU blocks without execution policies."""
 
 import math
-from collections.abc import Callable
 
 import torch
 import torch.nn.functional as F
@@ -128,13 +127,10 @@ class LastLayer(nn.Module):
         self.linear = nn.Linear(hidden, out_channels, bias=False)
         self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(hidden, 2 * hidden, bias=False))
 
-    def project(self, values: Tensor, vector: Tensor, *, pre_head: Callable[[Tensor], None] | None = None) -> Tensor:
+    def project(self, values: Tensor, vector: Tensor) -> Tensor:
         """Return LD native velocity while retaining token/time/parameter gradients."""
         shift, scale = self.adaLN_modulation(vector).chunk(2, dim=-1)
-        features = layernorm_modulation(values, scale, shift)
-        if pre_head is not None:
-            pre_head(features)
-        return self.linear(features)
+        return self.linear(layernorm_modulation(values, scale, shift))
 
     forward = project
 

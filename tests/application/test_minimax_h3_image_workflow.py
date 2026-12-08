@@ -19,7 +19,6 @@ from unituner.data.cache.schema import CacheIdentity
 from unituner.data.production.minimax_h3_image import image_source_digest, produce_minimax_h3_image
 from unituner.inference.generation import run as generate_command
 from unituner.inference.restoration.dispatch import run as restore_command
-from unituner.models.components.restoration_pixelhead import RestorationPixelHead
 from unituner.models.minimax_h3.config.model import MiniMaxH3Config
 from unituner.models.minimax_h3.image import MiniMaxH3ImageTransformer, save_image_transformer
 from unituner.models.minimax_h3.image_cache import (
@@ -287,7 +286,6 @@ def test_image_flow_preview_preserves_automatic_reference_dimensions(tmp_path, m
     }
     config = TrainingConfig.model_validate_json(json.dumps(data))
     observed = []
-
     def encoders(*args, **kwargs):
         assert kwargs["device"] == torch.device("cpu")
         return torch.nn.Module(), object()
@@ -303,18 +301,11 @@ def test_image_flow_preview_preserves_automatic_reference_dimensions(tmp_path, m
     assert observed == [(None, None), (64, None)]
 
 
-@pytest.mark.parametrize(
-    ("rank", "lrr", "pixelhead", "lora"),
-    [(0, 0, False, False), (1, 1, False, False), (0, 0, True, False), (0, 0, True, True)],
-)
-def test_image_restoration_trains_with_encoder_adapter(tmp_path, monkeypatch, rank, lrr, pixelhead, lora):
+@pytest.mark.parametrize(("rank", "lrr"), [(0, 0), (1, 1)])
+def test_image_restoration_trains_with_encoder_adapter(tmp_path, monkeypatch, rank, lrr):
     data, _ = _workspace(tmp_path, restoration=True)
     data["method"]["restoration"]["encoder_rank"] = rank
     data["losses"]["lrr"] = lrr
-    if pixelhead:
-        data["method"]["restoration"]["decoder"] = "pixelhead"
-    if lora:
-        data["train"].update(parameter_mode="adapter", adapter={"algorithm": "lora", "rank": 2})
 
     class SmallVAE(torch.nn.Module):
         def __init__(self):
@@ -326,7 +317,6 @@ def test_image_restoration_trains_with_encoder_adapter(tmp_path, monkeypatch, ra
             return values[:, :1].repeat(1, 24, 1, 1, 1)[:, :, :, ::16, ::16]
 
         def decode(self, latents):
-            assert not pixelhead
             return latents[:, :3].repeat_interleave(16, -2).repeat_interleave(16, -1)
 
     monkeypatch.setattr(
@@ -339,8 +329,6 @@ def test_image_restoration_trains_with_encoder_adapter(tmp_path, monkeypatch, ra
     state = train_minimax_h3_image(TrainingConfig.model_validate_json(json.dumps(data)), device=torch.device("cpu"))
     assert state.updates == 1
     assert bool(list((tmp_path / "run" / "weights").glob("*.encoder.safetensors"))) == bool(rank)
-    assert bool(list((tmp_path / "run" / "weights").glob("*.pixelhead.safetensors"))) == pixelhead
-    assert bool(list((tmp_path / "run" / "weights").glob("*.adapter.safetensors"))) == lora
 
 
 def test_image_generation_and_restoration_commands(tmp_path, monkeypatch):
@@ -395,24 +383,5 @@ def test_image_generation_and_restoration_commands(tmp_path, monkeypatch):
         )
     )
     assert restore_command(restoration, device="cpu") == 0
-    with Image.open(tmp_path / "restored.png") as image:
-        assert image.size == (64, 32)
-
-    def forbidden_decode(*args):
-        pytest.fail("DWD restoration should bypass VAE decode")
-
-    monkeypatch.setattr(SmallVAE, "decode", forbidden_decode)
-    head = tmp_path / "head.pixelhead.safetensors"
-    save_tensors(
-        RestorationPixelHead(_topology().hidden_size, 32).state_dict(),
-        head,
-        metadata={
-            "unituner.restoration.head": "image-pixelhead-dwd-v3",
-        },
-    )
-    dwd = RestorationInferenceConfig.model_validate_json(
-        json.dumps({**restoration.model_dump(mode="json"), "decoder": "pixelhead", "pixelhead_weights": str(head)})
-    )
-    assert restore_command(dwd, device="cpu") == 0
     with Image.open(tmp_path / "restored.png") as image:
         assert image.size == (64, 32)

@@ -2,7 +2,6 @@
 """Compute Krea2 zero-centered RMSNorm, gated GQA and shared modulation blocks."""
 
 import math
-from collections.abc import Callable
 
 import torch
 from torch import Tensor, nn
@@ -231,14 +230,9 @@ class LastLayer(nn.Module):
         self.linear = nn.Linear(width, patch * patch * channels)
         self.modulation = FinalModulation(width)
 
-    def project(
-        self, values: Tensor, time_features: Tensor, *, pre_head: Callable[[Tensor], None] | None = None
-    ) -> Tensor:
+    def project(self, values: Tensor, time_features: Tensor) -> Tensor:
         """Return native patch predictions before selecting leading image tokens."""
         scale, shift = self.modulation(time_features)
-        features = (1 + scale) * self.norm(values) + shift
-        if pre_head is not None:
-            pre_head(features)
-        return self.linear(features)
+        return self.linear((1 + scale) * self.norm(values) + shift)
 
     forward = project

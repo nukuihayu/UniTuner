@@ -1,7 +1,6 @@
 # Derived from Black Forest Labs FLUX, Apache-2.0.
 """Compute native FLUX.2 tokens without training or execution-policy ownership."""
 
-from collections.abc import Callable
 from typing import ClassVar
 
 import torch
@@ -66,7 +65,6 @@ class Flux2Transformer(nn.Module):
         guidance: Tensor | None,
         *,
         target_count: int | None = None,
-        pre_head: Callable[[Tensor], None] | None = None,
     ) -> Tensor:
         """Return BxLxC noise-minus-clean velocity for packed image/reference tokens.
 
@@ -162,8 +160,6 @@ class Flux2Transformer(nn.Module):
             if self.feature_recorder is not None and self.feature_recorder.captures(index):
                 for row, ids in zip(joint[:, text_length:], x_ids, strict=True):
                     self.feature_recorder.record(index, row[ids[:, 0] == 0].unsqueeze(0))
-        if pre_head is None:
-            return self.final_layer(joint[:, text_length:], vector)
-        return self.final_layer(joint[:, text_length:], vector, pre_head=pre_head)
+        return self.final_layer(joint[:, text_length:], vector)
 
     forward = predict

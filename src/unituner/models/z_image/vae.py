@@ -215,18 +215,16 @@ class ZImageVAE(nn.Module):
 
     compute_precision: FloatingPrecision = "fp32"
 
-    def __init__(self, config: ZImageVAEConfig, *, encoder_only: bool = False) -> None:
+    def __init__(self, config: ZImageVAEConfig) -> None:
         super().__init__()
         self.config = config
         self.encoder = Encoder(config)
-        self.decoder = None if encoder_only else Decoder(config)
+        self.decoder = Decoder(config)
         self.quant_conv = (
             nn.Conv2d(2 * config.latent_channels, 2 * config.latent_channels, 1) if config.quant_conv else None
         )
         self.post_quant_conv = (
-            nn.Conv2d(config.latent_channels, config.latent_channels, 1)
-            if config.post_quant_conv and not encoder_only
-            else None
+            nn.Conv2d(config.latent_channels, config.latent_channels, 1) if config.post_quant_conv else None
         )
 
     def encode(self, pixels: Tensor) -> DiagonalPosterior:
@@ -251,8 +249,6 @@ class ZImageVAE(nn.Module):
         """Decode raw BCHW VAE latents without model normalization or clipping."""
         if latents.ndim != 4 or latents.shape[1] != self.config.latent_channels:
             raise ValueError("VAE latents require BCHW shape with configured channels")
-        if self.decoder is None:
-            raise RuntimeError("The encoder-only Z-Image VAE cannot decode")
         with compute_context(latents.device, self.compute_precision):
             return self.decoder(latents if self.post_quant_conv is None else self.post_quant_conv(latents))
 

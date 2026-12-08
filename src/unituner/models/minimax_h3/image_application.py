@@ -6,7 +6,6 @@ from pathlib import Path
 import torch
 
 from unituner.adapters.encoder import load_encoder_adapters
-from unituner.artifacts.tensors import TensorReader, iter_tensors
 from unituner.config.generation import GenerationConfig
 from unituner.config.model import ModelConfig
 from unituner.config.restoration_inference import RestorationInferenceConfig
@@ -20,8 +19,6 @@ from unituner.inference.publication import publish_images
 from unituner.inference.restoration.sigma import restoration_sigma
 from unituner.inference.restoration.vae import encode_restoration_image
 from unituner.logging import publish_result
-from unituner.models.components.pixelhead_profiles import validate_pixelhead_artifact
-from unituner.models.components.restoration_pixelhead import RestorationPixelHead
 from unituner.models.minimax_h3.config.model import MiniMaxH3Config
 from unituner.models.minimax_h3.image import load_image_transformer
 from unituner.models.minimax_h3.image_encoders import load_image_encoders
@@ -99,25 +96,15 @@ def restore(config: RestorationInferenceConfig, *, device: str) -> int:
                 stack.enter_context(closing(load_encoder_adapters(vae.encoder, Path(config.encoder_weights))))
             low = encode_restoration_image(vae, pixels.unsqueeze(0).to(selected), posterior="mean")
         model = _model(config.model, selected)
-        binding = MiniMaxH3ImageBinding(model)
         with image_adapter(model, config.adapter, targets=adapter_projections(model)):
-            if config.uses_pixelhead:
-                assert config.pixelhead_weights is not None
-                path = Path(config.pixelhead_weights)
-                with TensorReader(path) as reader:
-                    metadata = reader.metadata()
-                validate_pixelhead_artifact(metadata)
-                family = config.model.family.value
-                if metadata.get("unituner.restoration.pixelhead_family", family) != family:
-                    raise ValueError("PixelHead weights belong to a different model family")
-                head = RestorationPixelHead(model.config.hidden_size, 32).to(selected).eval()
-                head.load_state_dict(dict(iter_tensors(path)), strict=True)
-                features = binding.restoration_features(low, text, tags, sigma=sigma, references=references)
-                decoded = head(features)
-            else:
-                result = binding.restore(low, text, tags, sigma=sigma, references=references)
-                decoded = vae.decode(result)[:, :, 0]
-        restored = decoded[0, :, :height, :width].float().cpu()
+            result = MiniMaxH3ImageBinding(model).restore(
+                low,
+                text,
+                tags,
+                sigma=sigma,
+                references=references,
+            )
+        restored = vae.decode(result)[:, :, 0][0, :, :height, :width].float().cpu()
         save_image(restored, Path(config.output))
     publish_result(
         {"restored": True, "width": width, "height": height},

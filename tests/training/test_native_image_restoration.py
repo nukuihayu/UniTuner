@@ -8,9 +8,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.nn.utils.rnn import pad_sequence
 
 from tests.training import test_flux, test_flux2, test_flux3, test_moss_image
-from unituner.models.catalog import ModelFamily
 from unituner.models.components.conditioning import Caption
-from unituner.models.components.restoration_pixelhead import build_pixelhead, restoration_features
 from unituner.models.flux.conditioning import FluxTextFeatures, image_ids, pack_latents, unpack_latents
 from unituner.models.flux2.conditioning import build_image_inputs, pack_text
 from unituner.models.flux3.conditioning import Flux3Sample, image_tokens, pack_samples, text_tokens
@@ -117,19 +115,6 @@ def test_native_restoration_gradients_and_three_updates(family, variant, mode):
             caption = Caption(pad_sequence(request.captions, batch_first=True).to(device), lengths=lengths)
         else:
             caption = Caption(request.captions.to(device), request.caption_mask.to(device))
-        # Compare the native Euler result with and without capture. Also exercise the
-        # packed-batch and per-sample capture routes through RGB and backward.
-        model = bindings[0].model
-        features, restored = restoration_features(model, low, caption, sigma=0.244)
-        torch.testing.assert_close(restored, native_prediction(family, model, low, caption, 0.244))
-        factor = 8 if family == "flux" else 16
-        head = build_pixelhead(model, ModelFamily(family), factor).to(device)
-        assert head.head.out_features == 768
-        pixels = low.new_zeros((low.shape[0], 3, low.shape[-2] * factor, low.shape[-1] * factor))
-        output = head(features, pixels)
-        assert output.shape == pixels.shape
-        output.square().mean().backward()
-        assert head.head.weight.grad is not None
         for _ in range(3):
             inputs = [low.detach().clone().requires_grad_() for _ in range(2)]
             predictions = [

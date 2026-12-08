@@ -89,7 +89,8 @@ def test_render_uses_original_group_options_and_publishes_comparison(tmp_path, m
     method = SimpleNamespace(
         captions=lambda pairs: pairs,
         encode=lambda low: low,
-        generate_pixels=lambda latent, caption: latent,
+        restore=lambda latent, caption: latent,
+        decode=lambda latent: latent,
     )
     preview(11, method, torch.device("cpu"))
     assert len(reads) == len(written) == 5
@@ -120,7 +121,8 @@ def test_preview_failure_restores_rng_and_model_modes_and_can_retry(tmp_path, mo
         encoder=None,
         captions=lambda pairs: pairs,
         encode=fail,
-        generate_pixels=lambda latent, caption: latent,
+        restore=lambda latent, caption: latent,
+        decode=lambda latent: latent,
     )
     python_rng, torch_rng = random.getstate(), torch.get_rng_state().clone()
     with pytest.raises(RuntimeError, match="encode failed"):

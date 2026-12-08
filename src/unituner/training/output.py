@@ -30,23 +30,12 @@ def create_run_directory(root: Path, name: str) -> Path:
 
 
 def weights_path(
-    config: TrainingConfig,
-    *,
-    update: int | None = None,
-    encoder: bool = False,
-    expert: Literal["low", "high"] = "low",
-    restoration: Literal["pixelhead", "adapter"] | None = None,
+    config: TrainingConfig, *, update: int | None = None, encoder: bool = False, expert: Literal["low", "high"] = "low"
 ) -> Path:
     """Locate consumer weights independently of exact training continuation files."""
     suffix = "" if update is None else f"-{update:08d}"
-    component = restoration
-    if encoder:
-        component = "encoder"
-    elif expert == "high":
-        component = "high_noise"
-    if component is not None:
-        suffix += f".{component}"
-    return Path(config.output.directory) / "weights" / f"{config.output.name}{suffix}.safetensors"
+    component = ".encoder" if encoder else ".high_noise" if expert == "high" else ""
+    return Path(config.output.directory) / "weights" / f"{config.output.name}{suffix}{component}.safetensors"
 
 
 def resume_path(config: TrainingConfig, update: int) -> Path:
@@ -54,31 +43,16 @@ def resume_path(config: TrainingConfig, update: int) -> Path:
     return Path(config.output.directory) / "resume" / f"{config.output.name}.state-{update:08d}.safetensors"
 
 
-def required_weight_paths(config: TrainingConfig, *, update: int | None = None) -> list[Path]:
-    """List required consumer exports in their publication order."""
-    options = config.method.restoration
-    if options is not None and options.uses_pixelhead:
-        paths = []
-        if config.train.adapter is not None:
-            paths.append(weights_path(config, update=update, restoration="adapter"))
-        paths.append(weights_path(config, update=update, restoration="pixelhead"))
-        return paths
-    paths = [weights_path(config, update=update)]
-    if config.wan_experts is not None:
-        paths.append(weights_path(config, update=update, expert="high"))
-    return paths
-
-
 def publish_latest_weights(config: TrainingConfig, update: int) -> None:
     """Update latest inference files at each save boundary without rewriting tensor data."""
-    latest_paths = required_weight_paths(config)
-    sources = required_weight_paths(config, update=update)
-    encoder = weights_path(config, update=update, encoder=True)
-    if encoder.is_file():
-        latest_paths.append(weights_path(config, encoder=True))
-        sources.append(encoder)
-    for latest, source in zip(latest_paths, sources, strict=True):
-        with atomic_output(latest) as temporary:
+    components: tuple[tuple[bool, Literal["low", "high"]], ...] = ((False, "low"), (True, "low"), (False, "high"))
+    for encoder, expert in components:
+        if expert == "high" and config.wan_experts is None:
+            continue
+        source = weights_path(config, update=update, encoder=encoder, expert=expert)
+        if encoder and not source.is_file():
+            continue
+        with atomic_output(weights_path(config, encoder=encoder, expert=expert)) as temporary:
             temporary.unlink()
             try:
                 os.link(source, temporary)
@@ -87,7 +61,7 @@ def publish_latest_weights(config: TrainingConfig, update: int) -> None:
         from unituner.training.audit import current_audit
 
         if audit := current_audit():
-            audit.record_latest(latest, source)
+            audit.record_latest(weights_path(config, encoder=encoder, expert=expert), source)
 
 
 def prune_checkpoints(config: TrainingConfig) -> None:
@@ -96,23 +70,21 @@ def prune_checkpoints(config: TrainingConfig) -> None:
     name = re.escape(config.output.name)
     for section, limit, pattern in (
         ("resume", config.output.max_resume_checkpoints, rf"{name}\.state-(\d{{8,}})\.safetensors"),
-        (
-            "weights",
-            config.output.max_weight_checkpoints,
-            rf"{name}-(\d{{8,}})(?:\.(?:encoder|high_noise|pixelhead|adapter|dit))?\.safetensors",
-        ),
+        ("weights", config.output.max_weight_checkpoints, rf"{name}-(\d{{8,}})\.safetensors"),
     ):
         directory = root / section
         if limit == 0 or not directory.is_dir() or directory.is_symlink():
             continue
-        snapshots: dict[int, list[Path]] = {}
+        snapshots = []
         for path in directory.iterdir():
             match = re.fullmatch(pattern, path.name)
             if match is not None and path.is_file():
-                snapshots.setdefault(int(match[1]), []).append(path)
-        for update in sorted(snapshots, reverse=True)[limit:]:
-            for path in snapshots[update]:
-                path.unlink()
+                snapshots.append((int(match[1]), path))
+        for _, path in sorted(snapshots, key=lambda item: item[0], reverse=True)[limit:]:
+            path.unlink()
+            if section == "weights":
+                path.with_suffix(".encoder.safetensors").unlink(missing_ok=True)
+                path.with_suffix(".high_noise.safetensors").unlink(missing_ok=True)
 
 
 def prepare_training_output(config: TrainingConfig, *, resume: Path | None = None) -> TrainingConfig:
@@ -129,13 +101,11 @@ def prepare_training_output(config: TrainingConfig, *, resume: Path | None = Non
         run_name = directory.name
     if fixed and resume is None:
         # Match literal filenames, never interpret the user-supplied name as a glob.
-        # Include legacy PixelHead exports when starting a fresh run in the same directory.
-        components = ["encoder", "pixelhead", "adapter", "dit"]
+        known_latest = {f"{config.output.name}.safetensors", f"{config.output.name}.encoder.safetensors"}
+        weight_suffix = r"\d{8,}(?:\.encoder)?\.safetensors"
         if config.wan_experts is not None:
-            components.append("high_noise")
-        known_latest = {f"{config.output.name}.{component}.safetensors" for component in components}
-        known_latest.add(f"{config.output.name}.safetensors")
-        weight_suffix = rf"\d{{8,}}(?:\.(?:{'|'.join(components)}))?\.safetensors"
+            known_latest.add(f"{config.output.name}.high_noise.safetensors")
+            weight_suffix = r"\d{8,}(?:\.encoder|\.high_noise)?\.safetensors"
         candidates = list(directory.iterdir())
         for section in ("weights", "resume"):
             child = directory / section

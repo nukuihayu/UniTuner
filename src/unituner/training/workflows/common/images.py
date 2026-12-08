@@ -33,7 +33,6 @@ from unituner.execution.runtime import runtime_scope
 from unituner.logging import set_context
 from unituner.models.catalog import IMAGE_FAMILIES, image_family_spec
 from unituner.models.components.conditioning import batch_captions
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
 from unituner.models.flux.transformer import FluxTransformer
 from unituner.models.image import ImageModel, image_adapter_targets, load_image_model, validate_model_selection
 from unituner.models.qwen_image_2_1.data.cache.storage import QwenImage21CacheRecord, read_qwen_image_21_record
@@ -54,7 +53,7 @@ from unituner.training.losses.wavelet import WaveletLoss
 from unituner.training.methods.restoration import RestorationMethod
 from unituner.training.objectives import align_steps, install_objectives
 from unituner.training.optimizers.adamw import create_adamw
-from unituner.training.output import publish_latest_weights, required_weight_paths, weights_path
+from unituner.training.output import publish_latest_weights, weights_path
 from unituner.training.parameters import ParameterGroup, ParameterInstallation
 from unituner.training.session import TrainingSession
 from unituner.training.timesteps import sample_musubi_flux_sigmas, sample_sigmas, training_sigma_grid
@@ -111,7 +110,6 @@ def train(
     config = resolve_training_precision(config)
     execution = config.execution
     restoration = config.method.kind == "restoration"
-    pixelhead = config.method.restoration is not None and config.method.restoration.uses_pixelhead
     spec = image_family_spec(config.model.family)
     if config.model.family not in IMAGE_FAMILIES or any(
         data.kind != ("restoration" if restoration else "image") for data in config.dataset.groups.values()
@@ -257,30 +255,24 @@ def train(
                 targets = image_adapter_targets(model)
             else:
                 targets = binding.adapter_targets()
-        installation = None
-        if pixelhead and config.train.adapter is None:
-            model.eval().requires_grad_(False)
-        else:
-            installation = session.own(
-                ParameterInstallation(
-                    model,
-                    adapter=config.train.adapter,
-                    adapter_device=device,
-                    adapter_dtype=torch.float32,
-                    include_layers=config.train.include_layers,
-                    exclude_layers=config.train.exclude_layers,
-                    targets=targets,
-                )
+        installation = session.own(
+            ParameterInstallation(
+                model,
+                adapter=config.train.adapter,
+                adapter_device=device,
+                adapter_dtype=torch.float32,
+                include_layers=config.train.include_layers,
+                exclude_layers=config.train.exclude_layers,
+                targets=targets,
             )
+        )
         if config.execution.offloads_frozen_weights:
             session.own(FrozenModelPlacement(model, binding.regions, device=device))
         if restoration:
             method = RestorationMethod(config, binding, device, session)
         else:
             method = None
-        generator_groups = () if installation is None else installation.plan.groups
-        if method is not None and method.pixelhead is not None:
-            generator_groups += (ParameterGroup("pixelhead", tuple(method.pixelhead.parameters())),)
+        generator_groups = installation.plan.groups
         if method is not None and method.encoder is not None:
             generator_groups += (ParameterGroup("encoder", tuple(method.encoder.parameters())),)
         if alignment is not None and alignment.projection is not None:
@@ -300,8 +292,7 @@ def train(
             f"[train] Generator optimizer ready in {monotonic() - optimizer_started:.2f}s; Adam states allocate on first update"
         )
         optimizers = {"generator" if restoration else "main": optimizer}
-        adapter_branches = nn.ModuleDict() if installation is None else installation.branches
-        modules: dict[str, nn.Module] = {"model": model, "adapter": adapter_branches}
+        modules: dict[str, nn.Module] = {"model": model, "adapter": installation.branches}
         if alignment is not None and alignment.projection is not None:
             modules["repa"] = alignment.projection
         if method is not None:
@@ -318,7 +309,7 @@ def train(
         set_context(stage="recording training context")
         record_context(
             config,
-            () if installation is None else installation.plan.target_names,
+            installation.plan.target_names,
             identity,
             encoder_targets=method.encoder.names if method is not None and method.encoder is not None else (),
         )
@@ -540,9 +531,7 @@ def train(
 
         def write_weights(update: int) -> Path:
             """Export inference weights and the separate restoration encoder."""
-            pixel_head = None if method is None else method.pixelhead
-            head = "pixelhead" if pixel_head is not None else None
-            artifact = weights_path(config, update=update, restoration=head)
+            artifact = weights_path(config, update=update)
             method_metadata = (
                 {}
                 if method is None
@@ -565,44 +554,21 @@ def train(
                         else "0",
                     },
                 )
-            if pixel_head is not None:
-                if installation is not None:
-                    method_metadata["unituner.restoration.pixelhead_joint"] = "dit-adapter"
-                    publish_image_model(
-                        config,
-                        model,
-                        binding,
-                        installation,
-                        weights_path(config, update=update, restoration="adapter"),
-                        dtype=save_dtype,
-                        metadata=method_metadata,
-                    )
-                save_tensors(
-                    pixel_head.state_dict(),
-                    artifact,
-                    dtype=save_dtype,
-                    metadata={
-                        **method_metadata,
-                        "unituner.restoration.head": PIXELHEAD_ARCHITECTURE,
-                        "unituner.restoration.pixelhead_family": config.model.family.value,
-                    },
-                )
-            elif installation is not None:
-                publish_image_model(
-                    config,
-                    model,
-                    binding,
-                    installation,
-                    artifact,
-                    dtype=save_dtype,
-                    metadata=method_metadata,
-                )
+            publish_image_model(
+                config,
+                model,
+                binding,
+                installation,
+                artifact,
+                dtype=save_dtype,
+                metadata=method_metadata,
+            )
             publish_latest_weights(config, update)
             return artifact
 
         def preview(update: int) -> None:
             if preview_writer is not None:
-                preview_writer(update, model, adapter_branches, method)
+                preview_writer(update, model, installation.branches, method)
 
         run_updates(
             config,
@@ -615,9 +581,8 @@ def train(
             weights_writer=write_weights,
             preview_writer=preview if preview_writer is not None else None,
         )
-        exports = required_weight_paths(config)
-        artifact = exports[-1]
-        if any(not path.is_file() for path in exports):
+        artifact = weights_path(config)
+        if not artifact.is_file():
             write_weights(state.updates)
     status(f"[train] Complete; saved {artifact}", complete=True)
     return state

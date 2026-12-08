@@ -2,7 +2,6 @@
 """Compute native FLUX joint attention, interleaved rotary pairs and modulation."""
 
 import math
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import torch
@@ -250,12 +249,9 @@ class LastLayer(nn.Module):
         self.linear = nn.Linear(dim, out_channels)
         self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(dim, 2 * dim))
 
-    def project(self, values: Tensor, vec: Tensor, *, pre_head: Callable[[Tensor], None] | None = None) -> Tensor:
+    def project(self, values: Tensor, vec: Tensor) -> Tensor:
         """Return BxLxout_channels prediction without changing token layout."""
         shift, scale = self.adaLN_modulation(vec).chunk(2, dim=1)
-        features = (1 + scale[:, None]) * self.norm_final(values) + shift[:, None]
-        if pre_head is not None:
-            pre_head(features)
-        return self.linear(features)
+        return self.linear((1 + scale[:, None]) * self.norm_final(values) + shift[:, None])
 
     forward = project

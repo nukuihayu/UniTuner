@@ -43,12 +43,12 @@ def checkpoint_vae_blocks(
         ImageResidual,
         VAEAttention,
     )
-    decoder = getattr(vae, "decoder", None)
-    modules = vae.modules() if checkpoint_encoder else () if decoder is None else decoder.modules()
+    decoder = vae.get_submodule("decoder")
+    modules = vae.modules() if checkpoint_encoder else decoder.modules()
     for index, module in enumerate(modules):
         if isinstance(module, block_types):
             session.own(RecomputeInstallation(ModelRegion(module, index, "visual"), require_training=False))
-    if compile_decoder and decoder is not None:
+    if compile_decoder:
         for module in decoder.modules():
             # Keep SDPA native: Inductor layout propagation can violate Flash
             # Attention's contiguous head-dimension contract during replay.

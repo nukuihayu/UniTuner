@@ -35,8 +35,6 @@ class CacheConfig(BaseModel):
     def validate_inputs(self) -> Self:
         """Reject model/data combinations before loading any encoder."""
         model = self.model
-        if model.family == ModelFamily.SRCNET:
-            raise ValueError("model.family='srcnet' is supported only by restore")
         if self.cache.batch_size > 1 and model.family != ModelFamily.Z_IMAGE:
             raise ConfigRuleError(
                 "cache.batch_size",

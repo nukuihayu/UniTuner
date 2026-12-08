@@ -1,7 +1,5 @@
 """Restore FLUX.2 packed VAE latents with native text and embedded guidance."""
 
-from collections.abc import Callable
-
 import torch
 from torch import Tensor
 
@@ -10,14 +8,7 @@ from unituner.models.flux2.conditioning import pack_image, pack_text
 from unituner.models.flux2.transformer import Flux2Transformer
 
 
-def restore_latents(
-    model: Flux2Transformer,
-    low_latents: Tensor,
-    caption: Caption,
-    *,
-    sigma: float,
-    pre_head: Callable[[Tensor], None] | None = None,
-) -> Tensor:
+def restore_latents(model: Flux2Transformer, low_latents: Tensor, caption: Caption, *, sigma: float) -> Tensor:
     """Return FP32 low-sigma*velocity at full(sigma*1000)/1000, with no extra noise.
 
     Inputs are BCHW packed-BN VAE latents and native BLD text. References
@@ -43,7 +34,6 @@ def restore_latents(
             text_ids.unsqueeze(0),
             guidance,
             target_count=tokens.shape[0],
-            **({} if pre_head is None else {"pre_head": pre_head}),
         )
         rows.append(prediction[0].transpose(0, 1).reshape_as(value))
     return low_latents - sigma * torch.stack(rows).float()

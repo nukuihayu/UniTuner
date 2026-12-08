@@ -70,6 +70,12 @@ def test_override_is_explicit_and_nested():
         config.train.seed = 1
 
 
+@pytest.mark.parametrize("value", [121.0, 0.121, True, "121", 0, 999])
+def test_restoration_midtimestep_requires_integer_index(value):
+    with pytest.raises(ConfigError, match="midtimestep"):
+        load_training_config(EXAMPLES / "restoration.toml", overrides={"method": {"restoration": {"midtimestep": value}}})
+
+
 def test_restoration_midtimestep_cli_overrides_toml_before_validation(monkeypatch):
     """Forward a validated nondefault time to training; reject ignored or invalid choices."""
     received = []

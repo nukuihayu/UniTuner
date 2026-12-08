@@ -6,7 +6,6 @@ from unituner.artifacts.hashing import canonical_sha256
 from unituner.config.optimizer import DEFAULT_ADAMW_CONFIG
 from unituner.config.training import TrainingConfig
 from unituner.models.catalog import ModelFamily
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_ARCHITECTURE
 
 
 class ResumeIdentity(BaseModel):
@@ -93,14 +92,7 @@ def build_resume_identity(
                 values[f"{name}_policy"] = policy
             else:
                 values["losses"].pop(name)
-        restoration = values["method"]["restoration"]
-        restoration.pop("decoder", None)
-        uses_pixelhead = config.method.restoration is not None and config.method.restoration.uses_pixelhead
-        if uses_pixelhead:
-            restoration["pixelhead"] = True
-            restoration["pixelhead_architecture"] = PIXELHEAD_ARCHITECTURE
-        else:
-            restoration.pop("pixelhead", None)
+        values["method"]["restoration"].pop("decoder", None)
         if values["method"]["restoration"]["calibration_sampling"] == "random":
             values["method"]["restoration"].pop("calibration_sampling")
         if config.losses is not None and not config.losses.phase:

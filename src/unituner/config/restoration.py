@@ -39,8 +39,8 @@ class RestorationConfig(BaseModel):
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    decoder: Literal["vae", "pixelhead"] = "vae"
-    midtimestep: int = Field(default=244, ge=1, le=998)
+    decoder: Literal["vae"] = "vae"
+    midtimestep: int = Field(default=244, ge=1, le=998, strict=True)
     sigma: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
     calibrate: bool = False
     calibration_pairs: int = Field(default=32, gt=0)
@@ -63,11 +63,6 @@ class RestorationConfig(BaseModel):
         description="Four DINO ConvNeXt stage widths; defaults match ConvNeXt Large",
     )
     dino_depths: tuple[PositiveInt, ...] = Field(default=(3, 3, 27, 3), min_length=4, max_length=4)
-
-    @property
-    def uses_pixelhead(self) -> bool:
-        """Return whether restoration uses the learned pixel decoder."""
-        return self.decoder == "pixelhead"
 
     @model_validator(mode="after")
     def validate_calibration(self) -> Self:

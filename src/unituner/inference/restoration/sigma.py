@@ -13,20 +13,11 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
         paths.append(config.adapter.weights)
     if config.encoder_weights is not None:
         paths.append(config.encoder_weights)
-    head_path = config.pixelhead_weights if config.uses_pixelhead else None
-    if head_path is not None:
-        paths.append(head_path)
     recorded = []
-    joint: dict[str, tuple[str | None, str | None]] = {}
-    for path in dict.fromkeys(paths):
+    for path in paths:
         for shard in resolve_shards(Path(path)):
             with TensorReader(shard) as reader:
-                metadata = reader.metadata()
-            if metadata.get("unituner.restoration.pixelhead_joint") == "dit-adapter":
-                identity = (metadata.get("unituner.analysis.identity"), metadata.get("unituner.analysis.step"))
-                if None in identity or joint.setdefault(path, identity) != identity:
-                    raise ValueError("Invalid joint PixelHead/DiT adapter checkpoint metadata")
-            value = metadata.get("unituner.restoration.sigma")
+                value = reader.metadata().get("unituner.restoration.sigma")
             if value is not None:
                 try:
                     sigma = float(value)
@@ -35,10 +26,6 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
                 if not math.isfinite(sigma) or not 0 < sigma < 1:
                     raise ValueError("Restoration artifact sigma must be finite and strictly inside (0,1)")
                 recorded.append(sigma)
-    if head_path is not None and head_path in joint:
-        adapter_path = None if config.adapter is None else config.adapter.weights
-        if adapter_path is None or joint.get(adapter_path) != joint[head_path]:
-            raise ValueError("Joint PixelHead inference requires its matching DiT adapter from the same update")
     if recorded and any(value != recorded[0] for value in recorded):
         raise ValueError("Restoration model/adapter/encoder artifacts record conflicting sigma values")
     if config.sigma is not None:

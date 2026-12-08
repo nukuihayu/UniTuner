@@ -21,7 +21,6 @@ from unituner.config.training_validation import (
 )
 from unituner.config.wan_experts import WanExpertTrainingConfig
 from unituner.models.catalog import ModelFamily
-from unituner.models.components.pixelhead_profiles import PIXELHEAD_FAMILIES
 
 
 class TrainingConfig(BaseModel):
@@ -48,19 +47,12 @@ class TrainingConfig(BaseModel):
     @model_validator(mode="after")
     def validate_combinations(self) -> Self:
         """Validate run policy once, then attach group names to dataset errors."""
-        if self.model.family == ModelFamily.SRCNET:
-            raise ValueError("model.family='srcnet' is supported only by restore")
         if self.method.kind == "restoration" and len({group.resolution for group in self.dataset.groups.values()}) != 1:
             raise ConfigRuleError(
                 "dataset.groups",
                 "Restoration data groups must share one calibrated resolution",
                 "Set every restoration group to the same resolution used for calibration.",
             )
-        if self.method.restoration is not None and self.method.restoration.uses_pixelhead:
-            if self.model.family not in PIXELHEAD_FAMILIES:
-                raise ValueError("Restoration PixelHead is unsupported for this family")
-            if self.train.adapter is None and (self.train.include_layers or self.train.exclude_layers):
-                raise ValueError("PixelHead DiT layer selection requires a training adapter")
         validate_training_policy(self)
         validate_training_preview(self)
         for name, dataset in self.dataset.groups.items():

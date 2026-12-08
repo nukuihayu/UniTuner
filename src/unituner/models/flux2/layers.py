@@ -2,7 +2,6 @@
 """Compute FLUX.2 bias-free SwiGLU streams and globally shared modulation."""
 
 import math
-from collections.abc import Callable
 
 import torch
 import torch.nn.functional as F
@@ -202,13 +201,10 @@ class LastLayer(nn.Module):
         self.linear = nn.Linear(dim, out_channels, bias=False)
         self.adaLN_modulation = nn.Sequential(nn.SiLU(), nn.Linear(dim, 2 * dim, bias=False))
 
-    def project(self, values: Tensor, vector: Tensor, *, pre_head: Callable[[Tensor], None] | None = None) -> Tensor:
+    def project(self, values: Tensor, vector: Tensor) -> Tensor:
         """Return BxLxC velocity rounded to stream dtype; weights follow FP32 policy."""
         shift, scale = self.adaLN_modulation(vector.float()).chunk(2, dim=-1)
-        features = (1 + scale[:, None]) * self.norm_final(values.float()) + shift[:, None]
-        if pre_head is not None:
-            pre_head(features)
-        result = self.linear(features)
+        result = self.linear((1 + scale[:, None]) * self.norm_final(values.float()) + shift[:, None])
         return result.to(values.dtype)
 
     forward = project

@@ -1,7 +1,5 @@
 """Restore normalized Qwen2.1 image latents by direct LQ velocity injection."""
 
-from collections.abc import Callable
-
 import torch
 from torch import Tensor
 
@@ -10,14 +8,7 @@ from unituner.models.qwen_image_2_1.conditioning import pack_latents, unpack_lat
 from unituner.models.qwen_image_2_1.transformer import QwenImage21Transformer
 
 
-def restore_latents(
-    model: QwenImage21Transformer,
-    low_latents: Tensor,
-    caption: Caption,
-    *,
-    sigma: float,
-    pre_head: Callable[[Tensor], None] | None = None,
-) -> Tensor:
+def restore_latents(model: QwenImage21Transformer, low_latents: Tensor, caption: Caption, *, sigma: float) -> Tensor:
     """Return FP32 low-sigma*velocity with no extra noising, references, CFG or RCM mask.
 
     Latents use normalized BC1HW, with native patch1 grids. Text uses BLD and
@@ -42,7 +33,6 @@ def restore_latents(
         timesteps / 1000,
         (((1, low_latents.shape[-2], low_latents.shape[-1]),),),
         text_lengths=caption.lengths,
-        **({} if pre_head is None else {"pre_head": pre_head}),
     )
     return (
         low_latents

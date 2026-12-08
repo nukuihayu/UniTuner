@@ -221,10 +221,12 @@ class TrainingAudit:
 
     def finish(self) -> None:
         """Check final, stage and continuation artifacts without reading tensor payloads."""
-        from unituner.training.output import required_weight_paths
+        from unituner.training.output import weights_path
 
         root = Path(self.config.output.directory)
-        expected_final = required_weight_paths(self.config)
+        expected_final = [weights_path(self.config)]
+        if self.config.wan_experts is not None:
+            expected_final.append(weights_path(self.config, expert="high"))
         if not self.targets:
             raise ValueError("Native training audit recorded no trainable targets")
         if any(not path.is_file() for path in expected_final):
@@ -232,20 +234,7 @@ class TrainingAudit:
         rows = []
         name = self.config.output.name
         for path in sorted((root / "weights").glob("*.safetensors")):
-            stem = path.stem
-            component = "low"
-            if stem != name:
-                for file_suffix, kind in (
-                    (".high_noise", "high"),
-                    (".encoder", "encoder"),
-                    (".pixelhead", "pixelhead"),
-                    (".adapter", "adapter"),
-                    (".dit", "adapter"),
-                ):
-                    if stem.endswith(file_suffix):
-                        stem = stem.removesuffix(file_suffix)
-                        component = kind
-                        break
+            stem = path.stem.removesuffix(".high_noise").removesuffix(".encoder")
             suffix = stem.removeprefix(name + "-")
             if stem != name and (not stem.startswith(name + "-") or not suffix.isdecimal()):
                 continue
@@ -259,7 +248,11 @@ class TrainingAudit:
                 {
                     "file": path.relative_to(root).as_posix(),
                     "kind": "final" if stem == name else "stage",
-                    "component": component,
+                    "component": "encoder"
+                    if ".encoder." in path.name
+                    else "high"
+                    if ".high_noise." in path.name
+                    else "low",
                     "status": "publisher_keys_match" if expected is not None else "header_recorded",
                     "keys": keys,
                 }

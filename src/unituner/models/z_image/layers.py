@@ -179,11 +179,7 @@ class FinalLayer(nn.Module):
 
     def project(self, x: Tensor, conditioning: Tensor) -> Tensor:
         """Return [B,L,patch_volume*C] with differentiable time modulation."""
-        return self.linear(self.pre_head_features(x, conditioning))
-
-    def pre_head_features(self, x: Tensor, conditioning: Tensor) -> Tensor:
-        """Return the time-modulated input to the original output projection."""
-        return self.norm_final(x) * (1 + self.adaLN_modulation(conditioning)).unsqueeze(1)
+        return self.linear(self.norm_final(x) * (1 + self.adaLN_modulation(conditioning)).unsqueeze(1))
 
     forward = project
 

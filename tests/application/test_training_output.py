@@ -22,7 +22,9 @@ EXAMPLE = Path(__file__).resolve().parents[2] / "docs/examples/flow.toml"
 
 def test_omitted_directory_shares_execution_name_with_logs_and_tensorboard(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("unituner.training.output.datetime", SimpleNamespace(now=lambda: datetime(2026, 10, 22, 10, 0)))
+    monkeypatch.setattr(
+        "unituner.training.output.datetime", SimpleNamespace(now=lambda: datetime(2026, 10, 22, 10, 0))
+    )
     config = load_training_config(EXAMPLE).model_copy(
         update={"output": OutputConfig(name="oil-skin-lora", tensorboard=str(tmp_path / "events"))}
     )
@@ -69,11 +71,6 @@ def test_fixed_directory_replaces_owned_files_but_resume_preserves_them(tmp_path
         output / "resume/model.state-00000100.safetensors",
         output / "weights/model-00000100.safetensors",
         output / "weights/model-00000100.encoder.safetensors",
-        output / "weights/model.pixelhead.safetensors",
-        output / "weights/model.adapter.safetensors",
-        output / "weights/model-00000100.pixelhead.safetensors",
-        output / "weights/model-00000100.adapter.safetensors",
-        output / "weights/model-00000100.dit.safetensors",
         previews / "step-00000100-00.png",
         events / "events.out.tfevents.old",
     ]
@@ -159,8 +156,6 @@ def test_retention_counts_weight_sets_and_preserves_other_files(tmp_path, resume
             resume_path(config, update),
             weights_path(config, update=update),
             weights_path(config, update=update, encoder=True),
-            weights_path(config, update=update, restoration="pixelhead"),
-            weights_path(config, update=update, restoration="adapter"),
         ):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(str(update))
@@ -177,10 +172,6 @@ def test_retention_counts_weight_sets_and_preserves_other_files(tmp_path, resume
         assert resume_path(config, update).exists() == (not resume_limit or update in updates[-resume_limit:])
         for encoder in (False, True):
             assert weights_path(config, update=update, encoder=encoder).exists() == (
-                not weight_limit or update in updates[-weight_limit:]
-            )
-        for component in ("pixelhead", "adapter"):
-            assert weights_path(config, update=update, restoration=component).exists() == (
                 not weight_limit or update in updates[-weight_limit:]
             )
     assert all(path.read_text() == "keep" for path in unrelated)
