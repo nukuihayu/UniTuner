@@ -19,6 +19,7 @@ from unituner.models.components.text_loading import (
     prepare_text_model,
     qwen_vl_base_key,
     qwen_vl_source_format,
+    replace_vision_rotary,
     text_dtype,
     text_weight_keys,
 )
@@ -121,6 +122,6 @@ def load_text_encoder(
     load_text_state(model, tensors, dtype=dtype, label="MiniMaxH3 text", expected=expected)
     with torch.device("cpu"):
         model.language_model.rotary_emb = Qwen3VLTextRotaryEmbedding(config.text_config)
-        model.visual.rotary_pos_emb = Qwen3VLVisionRotaryEmbedding(config.vision_config)
+        replace_vision_rotary(model.visual, Qwen3VLVisionRotaryEmbedding(config.vision_config))
     prepare_text_model(model, text_config, family="qwen3-vl", device=device)
     return MiniMaxH3TextEncoder(processor, model)

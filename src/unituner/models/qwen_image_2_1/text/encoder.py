@@ -33,6 +33,7 @@ from unituner.models.components.text_loading import (
     prepare_text_model,
     qwen_vl_base_key,
     qwen_vl_source_format,
+    replace_vision_rotary,
     text_dtype,
     text_weight_path,
 )
@@ -253,13 +254,6 @@ def load_qwen_image_21_text(
     load_text_state(model, tensors, dtype=dtype, label="Qwen Image2.1 text weight", expected=expected)
     with torch.device("cpu"):
         model.language_model.rotary_emb = Qwen3VLTextRotaryEmbedding(config.text_config)
-        # Transformers renamed the vision RoPE child in 5.27. Replace the registered
-        # module in place so its non-persistent buffers belong to the active path.
-        vision_rope_names = [
-            name for name, child in model.visual.named_children() if isinstance(child, Qwen3VLVisionRotaryEmbedding)
-        ]
-        if len(vision_rope_names) != 1:
-            raise ValueError(f"Expected one Qwen3-VL vision rotary embedding, found {vision_rope_names}")
-        model.visual.set_submodule(vision_rope_names[0], Qwen3VLVisionRotaryEmbedding(config.vision_config))
+        replace_vision_rotary(model.visual, Qwen3VLVisionRotaryEmbedding(config.vision_config))
     prepare_text_model(model, text_config, family="qwen3-vl", device=device)
     return owner

@@ -41,6 +41,7 @@ from unituner.models.components.text_loading import (
     prepare_text_model,
     qwen_vl_base_key,
     qwen_vl_source_format,
+    replace_vision_rotary,
     resolve_tied_text_weights,
     text_dtype,
     text_weight_path,
@@ -344,6 +345,6 @@ def load_qwen_image_text(
         model.tie_weights()
     with torch.device("cpu"):
         model.model.language_model.rotary_emb = Qwen2_5_VLRotaryEmbedding(config.text_config)  # pyright: ignore[reportArgumentType] -- Upstream annotates the outer config instead of its language subconfig.
-        model.model.visual.rotary_pos_emb = Qwen2_5_VLVisionRotaryEmbedding(config.vision_config)
+        replace_vision_rotary(model.model.visual, Qwen2_5_VLVisionRotaryEmbedding(config.vision_config))
     prepare_text_model(model, text_config, family="qwen2-5-vl", device=device)
     return QwenImageTextEncoder(processor, model, variant=variant)

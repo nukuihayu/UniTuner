@@ -17,6 +17,14 @@ from unituner.models.components.weight_quantization import quantize_model
 from unituner.precision import FLOAT_DTYPES
 
 
+def replace_vision_rotary(vision: nn.Module, rotary: nn.Module) -> None:
+    """Replace the registered vision RoPE under its installed Transformers name."""
+    names = [name for name, child in vision.named_children() if isinstance(child, type(rotary))]
+    if len(names) != 1:
+        raise ValueError(f"Expected one {type(rotary).__name__} child, found {names}")
+    vision.set_submodule(names[0], rotary)
+
+
 def text_weight_keys(path: Path) -> tuple[str, ...]:
     """Inspect every standard shard header without materializing tensor payloads."""
     keys = []
