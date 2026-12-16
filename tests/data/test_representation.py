@@ -61,6 +61,7 @@ def test_real_encoder_exact_crop_frames_and_tamper_rejection(tmp_path):
         targets.validate_sources((other,))
     entry = targets.entries[source.sha256]
     target_path = tmp_path / "features" / entry.file
+    del actual
     target_path.write_bytes(target_path.read_bytes() + b"changed")
     with pytest.raises(ValueError, match="changed"):
         targets.read(source)

@@ -1,5 +1,8 @@
 """Validate optional fused ConvRot compute against its packed-weight baseline."""
 
+import sys
+from types import ModuleType
+
 import pytest
 import torch
 from torch import nn
@@ -20,7 +23,6 @@ def packed_layer(n: int, k: int, group: int, device: str = "cpu") -> QuantizedLi
 
 @pytest.mark.parametrize("output_limit", (24, 1 << 26))
 def test_large_convrot_row_chunks_preserve_forward_and_backward(monkeypatch, output_limit):
-    from comfy_kitchen.backends.triton import quantization
     from comfy_kitchen.tensor.int8_utils import _build_hadamard, _rotate_activation
 
     def fake_int8_linear(inputs, weight, scale, bias, dtype, rotate, group_size):
@@ -32,7 +34,9 @@ def test_large_convrot_row_chunks_preserve_forward_and_backward(monkeypatch, out
             output = output + bias
         return output.reshape(*inputs.shape[:-1], weight.shape[0])
 
-    monkeypatch.setattr(quantization, "int8_linear", fake_int8_linear)
+    backend = ModuleType("comfy_kitchen.backends.triton.quantization")
+    monkeypatch.setattr(backend, "int8_linear", fake_int8_linear, raising=False)
+    monkeypatch.setitem(sys.modules, backend.__name__, backend)
     weight = torch.randint(-10, 10, (8, 8), dtype=torch.int8)
     scale = torch.ones(8)
     values = torch.randn(2, 7, 8, requires_grad=True)
@@ -51,7 +55,6 @@ def test_large_convrot_row_chunks_preserve_forward_and_backward(monkeypatch, out
 
 
 def test_convrot_safe_single_call_avoids_extra_output_buffer(monkeypatch):
-    from comfy_kitchen.backends.triton import quantization
 
     calls = []
 
@@ -59,7 +62,9 @@ def test_convrot_safe_single_call_avoids_extra_output_buffer(monkeypatch):
         calls.append(inputs.shape)
         return torch.zeros((*inputs.shape[:-1], weight.shape[0]), dtype=dtype)
 
-    monkeypatch.setattr(quantization, "int8_linear", fake_int8_linear)
+    backend = ModuleType("comfy_kitchen.backends.triton.quantization")
+    monkeypatch.setattr(backend, "int8_linear", fake_int8_linear, raising=False)
+    monkeypatch.setitem(sys.modules, backend.__name__, backend)
     monkeypatch.setattr(quantized, "_CONVROT_OUTPUT_LIMIT", 24)
     monkeypatch.setattr(quantized, "_CONVROT_SINGLE_CALL_LIMIT", 128)
     inputs = torch.zeros(2, 7, 8)

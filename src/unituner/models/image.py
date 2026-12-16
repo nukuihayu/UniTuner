@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from unituner.models.flux.transformer import FluxTransformer
     from unituner.models.flux2.transformer import Flux2Transformer
     from unituner.models.flux3.transformer import Flux3Transformer
+    from unituner.models.ideogram46.transformer import Ideogram46Transformer
     from unituner.models.krea2.transformer import Krea2Transformer
     from unituner.models.moss_image.transformer import MossImageTransformer
     from unituner.models.qwen_image.transformer import QwenImageTransformer
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
 type ImageModel = (
     FluxTransformer
+    | Ideogram46Transformer
     | Flux2Transformer
     | Flux3Transformer
     | Krea2Transformer

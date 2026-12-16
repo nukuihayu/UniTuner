@@ -40,6 +40,7 @@ def default_tokenizer(
     if role == "processor":
         return "Qwen/Qwen-Image-Edit", "processor"
     defaults = {
+        "ideogram4-6": ("ideogram-ai/Ideogram-4.6-dev", "tokenizer"),
         "z-image": ("Tongyi-MAI/Z-Image", "tokenizer"),
         "flux": ("google/t5-v1_1-xxl", None),
         "qwen-image": ("Qwen/Qwen-Image", "tokenizer"),

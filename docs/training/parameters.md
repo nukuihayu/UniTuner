@@ -44,7 +44,7 @@ uv run unituner train train.toml --device cuda --set 'dataset.groups.main.batch_
 
 | 参数 | 类型／可选值 | 默认值 | 用途与填写方式 |
 | --- | --- | --- | --- |
-| `family` | "z-image", "moss-image", "flux", "flux2", "flux3", "qwen-image", "qwen-image-2-1", "krea2", "wan", "minimax-h3", "minimax-h3-image" | `必填` | 模型家族；先按实际权重选择，再填写对应 variant/version。 |
+| `family` | "z-image", "moss-image", "flux", "flux2", "flux3", "ideogram4-6", "qwen-image", "qwen-image-2-1", "krea2", "wan", "minimax-h3", "minimax-h3-image" | `必填` | 模型家族；先按实际权重选择，再填写对应 variant/version。 |
 | `variant` | string | `必填` | 权重变体，如 base/turbo、dev、original；不能仅改名称来切换底模。 |
 | `version` | "dev", "klein-4b", "klein-9b", "2.1", "2.2" / null | `null` | 仅 FLUX.2 与 Wan 填写；分别选择 dev/klein-4b/klein-9b 或 2.1/2.2。 |
 | `vae` | string / null | `null` | 匹配该家族的本地 VAE 权重；缓存、预览和推理需要。 |
@@ -157,6 +157,7 @@ batch_size = 16
 | --- | --- | --- | --- |
 | `parameter_mode` | "adapter", "full" | `"adapter"` | adapter 训练适配器；full 更新底模并删除 train.adapter。 |
 | `adapter` | object / null | `null` | 适配器设置；训练在 train.adapter 填算法，推理在 adapter 填 weights 和 config。 |
+| `adapter_scope` | "native", "simpletuner" | `"native"` | 仅适用于 LoRA。`simpletuner` 按架构选择默认投影，再应用 include/exclude。切换范围需要新建训练，详见[架构对照](adapter-scope.md)。 |
 | `include_layers` | [string, …] | `[]` | 原生层/模块/参数 glob；空数组选择所有合格目标，不使用 ComfyUI 导出键。 |
 | `exclude_layers` | [string, …] | `[]` | 在 include_layers 之后排除匹配目标，排除规则优先。 |
 | `learning_rate` | number；≥ 0 | `0.0001` | AdamW 基础学习率；先固定数据与 rank，再根据预览和损失调整。 |

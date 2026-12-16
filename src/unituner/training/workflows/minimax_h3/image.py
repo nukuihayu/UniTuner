@@ -31,6 +31,7 @@ from unituner.models.minimax_h3.config.model import MiniMaxH3Config
 from unituner.models.minimax_h3.image import load_image_transformer, save_image_transformer
 from unituner.models.minimax_h3.image_cache import load_image_manifest, read_image_record, validate_image_entry
 from unituner.precision import FLOAT_DTYPES
+from unituner.training.adapter_scope import training_targets
 from unituner.training.contracts import RunState, StepResult
 from unituner.training.engine import run_updates
 from unituner.training.integrations.minimax_h3.image import MiniMaxH3ImageBinding, MiniMaxH3ImageFlowRequest
@@ -179,7 +180,9 @@ def train_minimax_h3_image(config: TrainingConfig, *, device: torch.device, resu
             ParameterInstallation(
                 model,
                 adapter=adapter,
-                targets=binding.adapter_targets() if adapter is not None else None,
+                targets=training_targets(config.model.family, config.train.adapter_scope, binding.adapter_targets())
+                if adapter is not None
+                else None,
                 adapter_device=device,
                 adapter_dtype=torch.float32,
                 include_layers=config.train.include_layers,

@@ -38,6 +38,7 @@ from unituner.models.image import ImageModel, image_adapter_targets, load_image_
 from unituner.models.qwen_image_2_1.data.cache.storage import QwenImage21CacheRecord, read_qwen_image_21_record
 from unituner.precision import FLOAT_DTYPES
 from unituner.progress import Progress, status
+from unituner.training.adapter_scope import training_targets
 from unituner.training.contracts import ImageFlowRequest, RunState, StepResult
 from unituner.training.engine import run_updates
 from unituner.training.integrations.flux.binding import FluxBinding
@@ -134,9 +135,10 @@ def train(
         device = torch.device("cuda", torch.cuda.current_device())
     torch.manual_seed(config.train.seed)
     musubi_sampling = config.uses_musubi_flux_sampling
+    ideogram_sampling = config.model.family == "ideogram4-6" and config.train.timestep_sampling == "shifted"
     sigma_grid = (
         None
-        if restoration or musubi_sampling
+        if restoration or musubi_sampling or ideogram_sampling
         else training_sigma_grid(config.model.family, config.train.timestep_sampling, device=device)
     )
     if not restoration and config.train.skip_dataset_validation:
@@ -251,10 +253,17 @@ def train(
         status("[train] Installing trainable parameters/adapters")
         targets = None
         if config.train.adapter is not None:
-            if isinstance(binding, ZImageBinding) and config.train.include_layers:
+            if isinstance(binding, ZImageBinding) and (
+                config.train.include_layers or config.train.adapter_scope == "simpletuner"
+            ):
                 targets = image_adapter_targets(model)
             else:
                 targets = binding.adapter_targets()
+            targets = training_targets(config.model.family, config.train.adapter_scope, targets)
+        exclusions = config.train.exclude_layers
+        if config.model.family == "ideogram4-6" and config.train.adapter is None:
+            # Keep the conditioning projection fixed, matching SimpleTuner full tuning.
+            exclusions = (*exclusions, "llm_cond_norm", "llm_cond_proj")
         installation = session.own(
             ParameterInstallation(
                 model,
@@ -262,7 +271,8 @@ def train(
                 adapter_device=device,
                 adapter_dtype=torch.float32,
                 include_layers=config.train.include_layers,
-                exclude_layers=config.train.exclude_layers,
+                exclude_layers=exclusions,
+                flux_attention_only=config.model.family == "flux" and config.train.adapter_scope == "simpletuner",
                 targets=targets,
             )
         )
@@ -426,7 +436,12 @@ def train(
                 consumed += len(records)
                 noise = _sample_cached_noise(records) if latents is None else torch.randn_like(latents)
                 model_timestep = None
-                if musubi_sampling:
+                if ideogram_sampling:
+                    from unituner.training.integrations.ideogram46.binding import sample_ideogram_sigmas
+
+                    assert latents is not None
+                    sigma = sample_ideogram_sigmas(latents)
+                elif musubi_sampling:
                     assert latents is not None
                     sigma = sample_musubi_flux_sigmas(latents, config.model.family)
                     # Musubi offsets the DiT time without adding the offset to the noise fraction.

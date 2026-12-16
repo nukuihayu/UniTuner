@@ -117,9 +117,9 @@ def write_configs(root, algorithm, variant="base"):
     model = f'''[model]
 family = "moss-image"
 variant = "{variant}"
-weights = "{root}/model.safetensors"
-vae = "{root}/vae.safetensors"
-text_encoder = "{root}/text"
+weights = "{root.as_posix()}/model.safetensors"
+vae = "{root.as_posix()}/vae.safetensors"
+text_encoder = "{root.as_posix()}/text"
 '''
     adapter = (
         ""
@@ -134,9 +134,9 @@ alpha = 3.0
     training.write_text(
         model
         + f'''[dataset.groups.main]
-source = "{root}/images"
-{f'reference_sources = ["{root}/images"]' if variant == "edit" else ""}
-cache_directory = "{root}/cache"
+source = "{root.as_posix()}/images"
+{f'reference_sources = ["{root.as_posix()}/images"]' if variant == "edit" else ""}
+cache_directory = "{root.as_posix()}/cache"
 resolution = [32,16]
 batch_size = 2
 [train]
@@ -151,16 +151,16 @@ warmup_updates = 1
 recompute = "block"
 [output]
 max_resume_checkpoints = 0
-directory = "{root}/run"
+directory = "{root.as_posix()}/run"
 save_every_updates = 1
 '''
     )
     generation = root / "generate.toml"
     generation.write_text(
-        f'output = "{root}/sample.png"\n'
+        f'output = "{root.as_posix()}/sample.png"\n'
         + model
         + f"""[sampling]
-{f'reference_images = ["{root}/images/a.png"]' if variant == "edit" else ""}
+{f'reference_images = ["{root.as_posix()}/images/a.png"]' if variant == "edit" else ""}
 prompt = "first image"
 width = 32
 height = 16
@@ -198,13 +198,15 @@ def test_moss_real_cache_train_resume_generate_and_preview_isolation(moss_assets
     exported = (root / "run/weights/model.safetensors").read_bytes()
     if algorithm == "full":
         generation.write_text(
-            generation.read_text().replace(str(root / "model.safetensors"), str(root / "run/weights/model.safetensors"))
+            generation.read_text().replace(
+                (root / "model.safetensors").as_posix(), (root / "run/weights/model.safetensors").as_posix()
+            )
         )
     else:
         generation.write_text(
             generation.read_text()
             + f'''[adapter]
-weights = "{root}/run/weights/model.safetensors"
+weights = "{root.as_posix()}/run/weights/model.safetensors"
 [adapter.config]
 algorithm = "{algorithm}"
 rank = 2
@@ -225,7 +227,7 @@ alpha = 1.0
 every_updates = 1
 at_start = true
 [[preview.samples]]
-{f'reference_images = ["{root}/images/a.png"]' if variant == "edit" else ""}
+{f'reference_images = ["{root.as_posix()}/images/a.png"]' if variant == "edit" else ""}
 prompt = "preview"
 width = 32
 height = 16

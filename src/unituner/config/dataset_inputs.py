@@ -62,7 +62,7 @@ class DatasetInputConfig(BaseModel):
         elif family == "minimax-h3-image":
             if len(references) > 16:
                 raise ValueError("MiniMaxH3-Image accepts at most 16 image references")
-        elif references and family not in ("flux2", "qwen-image-2-1"):
+        elif references and family not in ("flux2", "qwen-image-2-1", "ideogram4-6"):
             raise ValueError(f"{family} does not support dataset.reference_sources")
         if self.control_source is not None and family != "wan":
             raise ValueError(f"{family} does not support aligned dataset.control_source")

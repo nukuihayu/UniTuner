@@ -46,6 +46,7 @@ def test_family_preview_publication_policy(tmp_path, monkeypatch, family, cached
         if family == "krea2":
             conditioning.encode_krea2_prompts = lambda *a, **k: (caption, None)
         else:
+            conditioning.QwenImage21Conditions = SimpleNamespace
             conditioning.build_qwen_image_21_conditions = lambda *a, **k: SimpleNamespace(
                 positive=caption,
                 negative=None,

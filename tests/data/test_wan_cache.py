@@ -134,17 +134,17 @@ def test_public_cache_values_reuse_caption_invalidation_and_record_integrity(ass
     caption = source / "clip.txt"
     caption.write_text(" HELLO &amp;amp; caption ")
     document = f"""[model]
-assets = '{root}'
+assets = '{root.as_posix()}'
 family = "wan"
 version = '{version}'
 variant = '{variant}'
 weights = "unused-transformer.safetensors"
-vae = '{root / "vae.safetensors"}'
-text_encoder = '{root / "text.safetensors"}'
+vae = '{(root / "vae.safetensors").as_posix()}'
+text_encoder = '{(root / "text.safetensors").as_posix()}'
 """
     document += f"""[dataset.groups.main]
 kind = '{kind}'
-source = '{source}'
+source = '{source.as_posix()}'
 cache_directory = '{destination}'
 resolution = [16,16]
 control_source = '{controls}'
@@ -258,21 +258,21 @@ def test_public_indexed_single_frame_cache_preserves_binding_and_native_storage(
     clean_indices = (24,) if count == 1 else (24, 0)
     config = root / "single.toml"
     document = f'''[model]
-assets = "{root}"
+assets = "{root.as_posix()}"
 family="wan"
 version="{version}"
 variant="i2v"
 weights="unused.safetensors"
-vae="{root / "vae.safetensors"}"
-text_encoder="{root / "text.safetensors"}"
+vae="{(root / "vae.safetensors").as_posix()}"
+text_encoder="{(root / "text.safetensors").as_posix()}"
 '''
     document += f'''[dataset.groups.main]
 kind="image"
-source="{source}"
-cache_directory="{root / "single-cache"}"
+source="{source.as_posix()}"
+cache_directory="{(root / "single-cache").as_posix()}"
 resolution=[16,16]
 [dataset.groups.main.wan.single_frame]
-clean_sources=[{",".join('"' + str(path) + '"' for path in sources)}]
+clean_sources=[{",".join('"' + path.as_posix() + '"' for path in sources)}]
 clean_indices={list(clean_indices)}
 target_index=12
 [train.adapter]

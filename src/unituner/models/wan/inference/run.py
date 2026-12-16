@@ -64,6 +64,7 @@ def run(config: WanGenerationConfig, *, device: str) -> int:
                             Path(adapter.weights),
                             adapter.config,
                             targets,
+                            family="wan",
                             external_prefixes=adapter_prefixes(
                                 targets, algorithm=adapter.config.algorithm, namespace="diffusion_model"
                             ),

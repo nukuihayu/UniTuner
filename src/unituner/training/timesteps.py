@@ -18,6 +18,8 @@ def training_sigma_grid(family: str, sampling: str, *, device: torch.device) -> 
         if audit := current_audit():
             audit.record_noise_grid(family, sampling, None)
         return None
+    if family == "ideogram4-6":
+        raise ValueError("Ideogram 4.6 shifted sampling requires per-batch latent resolution")
     if family in IMAGE_FAMILIES:
         family = image_family_spec(family).backbone
     defaults = {

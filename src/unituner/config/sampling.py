@@ -59,7 +59,18 @@ def validate_image_sampling(
         or sampling.slg_stop != 1
         or sampling.training_shift != 1
     )
+    if family == "ideogram4-6":
+        if (
+            sampling.guidance is not None
+            or sampling.negative_prompt is not None
+            or sampling.shift is not None
+            or moss_controls
+        ):
+            raise ValueError("Ideogram 4.6 uses CFG-free sampling without guidance, negatives or shift overrides")
+        if sampling.attention_backend != "torch":
+            raise ValueError("Ideogram 4.6 uses PyTorch SDPA")
     if sampling.reference_images and family not in (
+        "ideogram4-6",
         "flux2",
         "flux3",
         "qwen-image",

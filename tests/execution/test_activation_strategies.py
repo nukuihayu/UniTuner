@@ -211,6 +211,7 @@ def test_full_training_activation_strategies(family):
     test_native_activation_gradients_three_updates(family, "cuda", "block", "resident", True, False, True)
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
 def test_fp32_time_and_output_islands_under_amp():
     from unituner.models.minimax_h3.layers import TimeEmbedder
 
@@ -251,6 +252,7 @@ def test_fp32_time_and_output_islands_under_amp():
                     handle.remove()
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
 def test_public_activation_strategies_resume(tmp_path, monkeypatch):
     from tests.application.test_qwen_image_21_flow import test_public_training_three_updates_and_exact_resume
 
@@ -266,6 +268,7 @@ def test_public_activation_strategies_resume(tmp_path, monkeypatch):
         torch.use_deterministic_algorithms(deterministic)
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
 def test_attention_replay_releases_completed_cuda_graphs():
     from unituner.execution.attention import scaled_dot_product_attention
     from unituner.execution.regions import ModelRegion, ModelRegions

@@ -57,6 +57,7 @@ def run(config: MiniMaxH3GenerationConfig, *, device: str) -> int:
                 Path(adapter.weights),
                 adapter.config,
                 targets,
+                family="minimax-h3",
                 external_prefixes=adapter_prefixes(
                     targets, algorithm=adapter.config.algorithm, namespace="diffusion_model"
                 ),

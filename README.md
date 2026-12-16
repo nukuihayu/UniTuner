@@ -77,7 +77,7 @@ Read [TOML and CLI configuration](docs/en/configuration.md) for syntax and [para
 
 | Task | Families |
 | --- | --- |
-| Image | Z-Image · FLUX · FLUX.2 · FLUX3 · MOSS Image · Qwen Image · Qwen Image 2.1 · Krea2 · MiniMax-H3-Image |
+| Image | Z-Image · FLUX · FLUX.2 · FLUX3 · [Ideogram 4.6](docs/examples/ideogram46-flow.toml) ([sample](docs/examples/ideogram46-generate.toml)) · MOSS Image · Qwen Image · Qwen Image 2.1 · Krea2 · MiniMax-H3-Image |
 | Video | Wan 2.1 / 2.2 |
 | Audio-video | MiniMaxH3 |
 

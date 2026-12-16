@@ -74,14 +74,14 @@ def test_public_cache_train_export_and_exact_resume(tmp_path, algorithm):
         body = f'''[model]
 family = "krea2"
 variant = "raw"
-weights = "{tmp_path}/model.safetensors"
-vae = "{tmp_path}/vae.safetensors"
-text_encoder = "{tmp_path}/text"
+weights = "{tmp_path.as_posix()}/model.safetensors"
+vae = "{tmp_path.as_posix()}/vae.safetensors"
+text_encoder = "{tmp_path.as_posix()}/text"
 [model.text]
 max_length = 256
 [dataset.groups.main]
-source = "{tmp_path}/images"
-cache_directory = "{tmp_path}/cache"
+source = "{tmp_path.as_posix()}/images"
+cache_directory = "{tmp_path.as_posix()}/cache"
 resolution = [32,16]
 batch_size = 2
 [train]
@@ -99,7 +99,7 @@ recompute = "block"
 compile = {str(os.environ.get("UNITUNER_TEST_COMPILE") == "1").lower()}
 [output]
 max_resume_checkpoints = 0
-directory = "{tmp_path}/run"
+directory = "{tmp_path.as_posix()}/run"
 name = "model"
 save_every_updates = 1
 '''
@@ -164,13 +164,13 @@ guidance = 2.5
             with Image.open(image) as frame:
                 assert frame.mode == "RGB" and frame.size == (32, 16)
         generation = tmp_path / "generate.toml"
-        generation_text = f'''output = "{tmp_path}/generated.png"
+        generation_text = f'''output = "{tmp_path.as_posix()}/generated.png"
 [model]
 family = "krea2"
 variant = "raw"
-weights = "{tmp_path}/model.safetensors"
-vae = "{tmp_path}/vae.safetensors"
-text_encoder = "{tmp_path}/text"
+weights = "{tmp_path.as_posix()}/model.safetensors"
+vae = "{tmp_path.as_posix()}/vae.safetensors"
+text_encoder = "{tmp_path.as_posix()}/text"
 [model.text]
 max_length = 256
 [sampling]
@@ -181,7 +181,7 @@ height = 16
 steps = 2
 guidance = 2.5
 [adapter]
-weights = "{artifact}"
+weights = "{artifact.as_posix()}"
 [adapter.config]
 algorithm = "{algorithm}"
 rank = 2
@@ -189,7 +189,7 @@ alpha = 1.0
 '''
         if algorithm == "full":
             generation_text = generation_text.split("[adapter]")[0].replace(
-                f'weights = "{tmp_path}/model.safetensors"', f'weights = "{artifact}"'
+                f'weights = "{tmp_path.as_posix()}/model.safetensors"', f'weights = "{artifact.as_posix()}"'
             )
         generation.write_text(generation_text)
         with sdpa_kernel(SDPBackend.MATH):

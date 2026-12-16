@@ -75,7 +75,9 @@ def _remove_attention_config(source: dict[str, Tensor], key: str, projection: st
 
 def is_diffusers_transformer(family: str, keys: Iterable[str]) -> bool:
     """Identify layouts whose keys differ from the corresponding owned model."""
-    family = backbone_family(family)
+    family = backbone_family(family).replace("-", "_")
+    if family == "ideogram4_6":
+        return any(key.endswith((".attention.to_q.weight", ".attention.to_out.0.weight")) for key in keys)
     prefixes = {
         "flux": ("x_embedder.", "context_embedder."),
         "flux2": ("x_embedder.", "context_embedder."),
@@ -299,6 +301,10 @@ def official_projection_sources(family: str, key: str) -> tuple[str, ...]:
     family = backbone_family(family)
     if family in {"flux", "flux2"}:
         return _flux_sources(key, second=family == "flux2")
+    if family == "ideogram4-6":
+        if key.endswith(".attention.qkv.weight"):
+            return tuple(key.replace(".qkv.", f".to_{axis}.") for axis in "qkv")
+        return (key.replace(".attention.o.", ".attention.to_out.0."),)
     if family == "flux3":
         return (_flux3_key(key),)
     if family == "wan":
@@ -318,9 +324,9 @@ def convert_transformer(
     Native quantized layouts pass through unchanged. Recognized fused external
     projections are split while preserving supported packed layouts.
     """
-    family = backbone_family(family)
+    family = backbone_family(family).replace("-", "_")
     source = strip_transformer_prefix(tensors)
-    if family == "flux3" and not is_diffusers_transformer(family, source):
+    if family == "flux3" and external is not True and not is_diffusers_transformer(family, source):
         blocks = r"(?:content_mode_blocks\.(?:image|image_cond)|txt_mode_blocks|single_blocks)\.\d+\."
         for key in tuple(source):
             if re.fullmatch(blocks + r"comfy_attention\.config", key):
@@ -443,7 +449,7 @@ def convert_transformer(
                         raise ValueError(f"Invalid fused Qwen Image 2.1 MLP shape: {key}")
                     source[target] = chunk
         return source
-    if family not in {"flux", "flux2", "flux3", "wan", "krea2", "minimax_h3"}:
+    if family not in {"flux", "flux2", "flux3", "wan", "krea2", "minimax_h3", "ideogram4_6"}:
         return source
     # Common native keys alone are not a format signal (e.g. Wan patch_embedding).
     if external is None:
@@ -472,12 +478,7 @@ def convert_transformer(
     remaining = dict(source)
     converted = {}
     for native, template in expected.items():
-        if family in {"flux", "flux2"}:
-            keys = _flux_sources(native, second=family == "flux2")
-        elif family == "minimax_h3":
-            keys = _h3_sources(native)
-        else:
-            keys = (({"flux3": _flux3_key, "wan": _wan_key, "krea2": _krea_key}[family])(native),)
+        keys = official_projection_sources(family.replace("_", "-"), native)
         if any(key not in remaining for key in keys):
             continue
         reorder = (family == "minimax_h3" and native.endswith(".mlp.fc1.weight")) or (

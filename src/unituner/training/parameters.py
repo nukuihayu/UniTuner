@@ -114,6 +114,7 @@ class ParameterInstallation:
         targets: Mapping[str, nn.Linear] | None = None,
         adapter_device: torch.device | None = None,
         adapter_dtype: torch.dtype | None = None,
+        flux_attention_only: bool = False,
         include_layers: Sequence[str] = (),
         exclude_layers: Sequence[str] = (),
     ) -> None:
@@ -162,8 +163,20 @@ class ParameterInstallation:
             else:
                 if targets is None:
                     raise ValueError("Adapter targets are required")
-                for projection in targets.values():
+                for name, projection in targets.items():
                     branch = build_branch(projection, adapter, device=adapter_device, dtype=adapter_dtype)
+                    if flux_attention_only and name.endswith(".linear1"):
+                        from unituner.adapters.lora import LoRA
+
+                        if not isinstance(branch, LoRA) or branch.out_features <= 3 * branch.in_features:
+                            raise ValueError("Expected a fused FLUX.1 QKV + MLP LoRA projection")
+                        # Up starts at zero. Keep its MLP rows zero even on fused backward paths.
+                        handle = branch.up.register_hook(
+                            lambda grad, start=3 * branch.in_features: torch.nn.functional.pad(
+                                grad[:start], (0, 0, 0, grad.shape[0] - start)
+                            )
+                        )
+                        self._owners.callback(handle.remove)
                     attachment = AdapterAttachment(
                         projection, branch, allow_cpu_frozen=adapter_device is not None, fused=adapter.fused
                     )

@@ -2,6 +2,7 @@
 
 import hashlib
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -33,6 +34,8 @@ from unituner.models.flux.vae import FluxVAE
 from unituner.models.flux2.text.encoder import Flux2TextEncoder
 from unituner.models.flux2.vae import Flux2VAE
 from unituner.models.flux3.text.encoder import Flux3TextEncoder
+from unituner.models.ideogram46.text import Ideogram46TextEncoder
+from unituner.models.ideogram46.vae import Ideogram46VAE
 from unituner.models.moss_image.text.encoder import MossImageTextEncoder
 from unituner.models.z_image.text.encoder import ZImageTextEncoder
 from unituner.models.z_image.vae import ZImageVAE
@@ -96,7 +99,12 @@ def cache_images(
     source: Path,
     destination: Path,
     vae: ZImageVAE | Flux2VAE | FluxVAE,
-    text: ZImageTextEncoder | MossImageTextEncoder | FluxTextEncoder | Flux2TextEncoder | Flux3TextEncoder,
+    text: ZImageTextEncoder
+    | MossImageTextEncoder
+    | FluxTextEncoder
+    | Flux2TextEncoder
+    | Flux3TextEncoder
+    | Ideogram46TextEncoder,
     *,
     resolution: tuple[int, int],
     buckets: ImageBuckets | None = None,
@@ -126,10 +134,25 @@ def cache_images(
         isinstance(text, FluxTextEncoder),
         isinstance(text, Flux3TextEncoder),
     )
+    ideogram = isinstance(text, Ideogram46TextEncoder)
+    if ideogram != isinstance(vae, Ideogram46VAE):
+        raise ValueError("Ideogram 4.6 requires matching text and VAE providers")
     flux2 = isinstance(text, Flux2TextEncoder)
-    if isinstance(vae, Flux2VAE) != (moss or flux2 or flux3) or isinstance(vae, FluxVAE) != flux:
+    if isinstance(vae, Flux2VAE) != (moss or flux2 or flux3 or ideogram) or isinstance(vae, FluxVAE) != flux:
         raise ValueError("Cache vae/text families must match")
-    family = "flux2" if flux2 else "flux3" if flux3 else "flux" if flux else "moss-image" if moss else "z-image"
+    family = (
+        "ideogram4-6"
+        if ideogram
+        else "flux2"
+        if flux2
+        else "flux3"
+        if flux3
+        else "flux"
+        if flux
+        else "moss-image"
+        if moss
+        else "z-image"
+    )
     if type(batch_size) is not int or batch_size < 1:
         raise ValueError("Cache batch_size must be a positive integer")
     if batch_size > 1 and (not isinstance(text, ZImageTextEncoder) or not isinstance(vae, ZImageVAE)):
@@ -165,13 +188,15 @@ def cache_images(
     files = discover_images(source, caption_extension=None if buckets is None else buckets.required_caption_extension)
     reference_indices = (
         tuple(index_conditions(files, Path(directory)) for directory in data.reference_sources)
-        if flux2 or flux3 or moss_edit
+        if flux2 or flux3 or ideogram or moss_edit
         else ()
     )
     conditions = index_conditions(files, Path(data.reference_sources[0])) if flux and data.reference_sources else {}
     masks = {} if data.mask_source is None else index_conditions(files, Path(data.mask_source))
     normalization = (
-        {
+        {"packed": "row-column-channel/2x2", "normalization": "ideogram4-6/shift-scale"}
+        if ideogram
+        else {
             "packed": "channel-row-column/2x2",
             "normalization": "frozen-checkpoint-BN",
             "epsilon": vae.config.normalization_eps,
@@ -217,7 +242,9 @@ def cache_images(
             "fill_mask": "nearest/bucket-aligned/white-repaint" if variant == "fill" else None,
             **({"fill_rgb": "drop-alpha-before-resize/shared-mask-geometry-v2"} if variant == "fill" else {}),
             **normalization,
-            "text": "Mistral3/system/layers10-20-30/left512"
+            "text": "Qwen3-VL/13-interleaved/pre-norm"
+            if ideogram
+            else "Mistral3/system/layers10-20-30/left512"
             if flux2 and version == "dev"
             else "Qwen3/thinking-disabled/layers9-18-27/retained512"
             if flux2
@@ -279,6 +306,11 @@ def cache_images(
         }
     )
     reference_buckets = buckets or ImageBuckets(resolution, alignment=alignment, enabled=False)
+    if ideogram and reference_indices:
+        width, height = reference_buckets.resolution
+        reference_buckets = replace(
+            reference_buckets, alignment=32, resolution=(max(32, width // 32 * 32), max(32, height // 32 * 32))
+        )
     previous = load_latent_manifest(destination) if (destination / "manifest.json").exists() else None
     reusable = {} if previous is None else {entry.file: entry for entry in previous.entries}
     entries: list[CacheEntry] = []
@@ -303,7 +335,7 @@ def cache_images(
                 **({"mask": file_sha256(masks[path.stem])} if masks else {}),
                 **(
                     {"references": [file_sha256(index[path.stem]) for index in reference_indices]}
-                    if flux2 or flux3 or moss_edit
+                    if flux2 or flux3 or ideogram or moss_edit
                     else {}
                 ),
             }
@@ -312,7 +344,9 @@ def cache_images(
             source_sha256=source_digest,
             encoder_sha256=encoder_sha256,
             transform_sha256=canonical_sha256({"policy": transform, "bucket": list(resolution)}),
-            layout=f"flux2/{version}/{variant}/CHW+LD+R{len(reference_indices)}"
+            layout=f"ideogram4-6/CHW+LD+R{len(reference_indices)}"
+            if ideogram
+            else f"flux2/{version}/{variant}/CHW+LD+R{len(reference_indices)}"
             if flux2
             else f"flux3/{variant}/CHW+LD+R{len(reference_indices)}"
             if flux3
@@ -373,7 +407,17 @@ def cache_images(
                     latents = vae.normalize(vae.encode(pixels).mean)[0]
                 else:
                     raise TypeError("Flux cache requires matched native text provider")
-                if isinstance(text, Flux2TextEncoder | Flux3TextEncoder) and isinstance(vae, Flux2VAE):
+                if isinstance(text, Ideogram46TextEncoder) and isinstance(vae, Ideogram46VAE):
+                    reference_latents = tuple(
+                        vae.encode(
+                            read_image(index[path.stem], reference_buckets.for_image(index[path.stem]), flip_x=flip)[
+                                None
+                            ].to(parameter.device)
+                        )[0].cpu()
+                        for index in reference_indices
+                    )
+                    caption = text.encode_prompt(prompt, has_reference=bool(reference_latents))
+                elif isinstance(text, Flux2TextEncoder | Flux3TextEncoder) and isinstance(vae, Flux2VAE):
                     reference_latents = tuple(
                         _klein_mean(
                             vae,

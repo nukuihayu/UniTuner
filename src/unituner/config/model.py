@@ -69,6 +69,8 @@ class EncoderModelConfig(BaseModel):
             raise ValueError("model.text_source_format requires Qwen Image, Krea2 or MiniMaxH3")
         if self.family == ModelFamily.MOSS_IMAGE and self.variant not in ("base", "sft", "edit"):
             raise ValueError("MOSS requires model.variant=base/sft/edit")
+        if self.family == ModelFamily.IDEOGRAM46 and self.variant != "dev":
+            raise ValueError("Ideogram 4.6 requires model.variant=dev")
         self.text.validate_for(self.family)
         if self.family == ModelFamily.KREA2 and self.variant not in ("raw", "turbo"):
             raise ValueError("Krea2 requires model.variant=raw/turbo")

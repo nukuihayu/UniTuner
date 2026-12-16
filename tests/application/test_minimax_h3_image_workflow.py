@@ -154,6 +154,7 @@ def test_image_cache_roundtrip_and_tampering(tmp_path):
     record = read_image_record(tmp_path / "cache", entry, device=torch.device("cpu"))
     assert record.token_tags.tolist() == [1, 0] and record.references[0].shape == (24, 1, 2, 4)
     assert load_image_manifest(tmp_path / "cache").entries == (entry,)
+    del record
     (tmp_path / "cache" / entry.file).write_bytes(b"bad")
     with pytest.raises(ValueError, match="digest"):
         load_image_manifest(tmp_path / "cache")
@@ -286,6 +287,7 @@ def test_image_flow_preview_preserves_automatic_reference_dimensions(tmp_path, m
     }
     config = TrainingConfig.model_validate_json(json.dumps(data))
     observed = []
+
     def encoders(*args, **kwargs):
         assert kwargs["device"] == torch.device("cpu")
         return torch.nn.Module(), object()

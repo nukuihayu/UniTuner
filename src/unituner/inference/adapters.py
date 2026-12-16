@@ -17,8 +17,11 @@ from unituner.models.image import ImageModel, image_adapter_targets, model_spec
 
 @contextmanager
 def image_adapter(
-    model: ImageModel, config: GenerationAdapterConfig | None, *,
-    targets: Mapping[str, nn.Linear] | None = None, namespace: str = "diffusion_model",
+    model: ImageModel,
+    config: GenerationAdapterConfig | None,
+    *,
+    targets: Mapping[str, nn.Linear] | None = None,
+    namespace: str = "diffusion_model",
 ) -> Iterator[None]:
     """Attach selected published adapters only for this scope, including on failure."""
     if config is None:
@@ -41,7 +44,12 @@ def image_adapter(
             namespace=namespace if spec is None else spec.adapter_namespace,
         )
     owner = LoadedAdapter(
-        Path(config.weights), config.config, targets, projection_layout=layout, external_prefixes=prefixes
+        Path(config.weights),
+        config.config,
+        targets,
+        family=spec.backbone if spec is not None else None,
+        projection_layout=layout,
+        external_prefixes=prefixes,
     )
     try:
         yield

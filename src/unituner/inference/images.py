@@ -21,6 +21,9 @@ from unituner.models.flux.vae import FluxVAE
 from unituner.models.flux2.inference.conditioning import build_flux2_references
 from unituner.models.flux2.vae import Flux2VAE
 from unituner.models.flux3.inference.conditioning import build_flux3_references
+from unituner.models.ideogram46.sampling import build_references as ideogram_references
+from unituner.models.ideogram46.text import Ideogram46TextEncoder
+from unituner.models.ideogram46.vae import Ideogram46VAE
 from unituner.models.image import load_image_model, model_latent_channels, validate_model_selection
 from unituner.models.moss_image.inference.conditioning import encode_references
 
@@ -35,6 +38,8 @@ def _encode_prompts(
     text = load_image_text(config.model, device=device)
     if config.model.family == ModelFamily.FLUX:
         return cast("FluxTextEncoder", text).encode([config.sampling.prompt]), None
+    if isinstance(text, Ideogram46TextEncoder):
+        return text.encode_prompt(config.sampling.prompt, has_reference=bool(config.sampling.reference_images)), None
     encoder = cast("PromptTextEncoder", text)
     with torch.autocast(device.type, enabled=False):
         positive = encoder.encode_prompt(config.sampling.prompt)
@@ -62,6 +67,7 @@ def run(config: GenerationConfig, *, device: torch.device) -> int:
         ModelFamily.FLUX3,
         ModelFamily.MOSS_IMAGE,
         ModelFamily.Z_IMAGE,
+        ModelFamily.IDEOGRAM46,
     ):
         raise ValueError("No shared image generation pipeline for this model family")
     if config.model.vae is None or config.model.text_encoder is None:
@@ -69,7 +75,9 @@ def run(config: GenerationConfig, *, device: torch.device) -> int:
     positive, negative = _encode_prompts(config, device)
     vae = load_image_vae(Path(config.model.vae), family=config.model.family, device=torch.device("cpu"))
     references = ()
-    if config.model.family == ModelFamily.FLUX2:
+    if isinstance(vae, Ideogram46VAE):
+        references = ideogram_references(vae, config.sampling.reference_images)
+    elif config.model.family == ModelFamily.FLUX2:
         references = build_flux2_references(
             cast(Flux2VAE, vae),
             tuple(Path(path) for path in config.sampling.reference_images),

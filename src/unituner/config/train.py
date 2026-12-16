@@ -15,6 +15,9 @@ class TrainConfig(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid", allow_inf_nan=False)
     parameter_mode: Literal["adapter", "full"] = "adapter"
     adapter: AdapterConfig | None = None
+    adapter_scope: Literal["native", "simpletuner"] = Field(
+        default="native", description="Adapter inventory before include/exclude filtering"
+    )
     include_layers: tuple[str, ...] = Field(
         default=(), description="Native projection/module/parameter glob patterns; empty selects all eligible targets"
     )
@@ -58,6 +61,10 @@ class TrainConfig(BaseModel):
     @model_validator(mode="after")
     def validate_schedule(self) -> Self:
         """Keep warmup within the fixed effective-update horizon."""
+        if self.adapter_scope != "native" and self.parameter_mode != "adapter":
+            raise ValueError("train.adapter_scope requires adapter training")
+        if self.adapter_scope == "simpletuner" and self.adapter is not None and self.adapter.algorithm != "lora":
+            raise ValueError("SimpleTuner LoRA scope requires algorithm=lora")
         if self.warmup_updates >= self.max_updates:
             raise ConfigRuleError(
                 "warmup_updates",
