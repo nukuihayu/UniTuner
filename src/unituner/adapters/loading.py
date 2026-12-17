@@ -11,7 +11,12 @@ from unituner.adapters.attachment import AdapterAttachment, LinearBranch
 from unituner.adapters.config import AdapterConfig
 from unituner.adapters.construction import build_branch
 from unituner.adapters.lokr import LoKr
-from unituner.artifacts.formats.adapters import AdapterTargetKeys, adapter_key_map, convert_adapter_keys
+from unituner.artifacts.formats.adapters import (
+    AdapterTargetKeys,
+    adapter_key_map,
+    adapter_prefixes,
+    convert_adapter_keys,
+)
 from unituner.artifacts.formats.projection_slices import (
     AdapterProjectionSlice,
     join_projection_state,
@@ -128,6 +133,12 @@ class LoadedAdapter:
             published = native_lora_state(published, targets, family=family, rank=config.rank, metadata=metadata)
             projection_layout = None
             external_prefixes = {name: name for name in targets}
+        elif family == "ideogram4-6" and external_prefixes is not None:
+            # Older Ideogram exports used transformer.* (LoRA) or lycoris_*.
+            # Choose a single layout per file so mixed namespaces still fail validation.
+            legacy = "transformer." if config.algorithm == "lora" else "lycoris_"
+            if published and all(key.startswith(legacy) for key in published):
+                external_prefixes = adapter_prefixes(targets, algorithm=config.algorithm)
         # Partial adapters contain complete factors for a subset of known native
         # projections. Exact key/shape validation below still rejects unknown or
         # incomplete factors, including incomplete fused projection slices.

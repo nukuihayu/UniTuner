@@ -3,7 +3,7 @@
 import pytest
 import torch
 from PIL import Image
-from safetensors.torch import load_file
+from safetensors.torch import load_file, save_file
 from tokenizers.pre_tokenizers import ByteLevel
 from transformers import Qwen2Tokenizer
 from transformers.models.qwen3_vl.configuration_qwen3_vl import Qwen3VLTextConfig
@@ -115,6 +115,9 @@ adapter_format="{fmt}"
     output = assets / "run/weights/model.safetensors"
     values = load_file(output)
     assert values and all(torch.isfinite(t).all() for t in values.values())
+    if mode == "adapter":
+        prefix = "diffusion_model." if fmt == "comfyui" else "transformer."
+        assert all(key.startswith(prefix) for key in values)
     if mode == "full":
         assert not torch.equal(
             load_ideogram46(output).input_proj.weight, load_ideogram46(assets / "model.safetensors").input_proj.weight
@@ -139,4 +142,11 @@ adapter_format="{fmt}"
         )
     )
     assert main_with_local_tokenizers(["generate", str(generation), "--device", "cpu"]) == 0
-    assert (assets / "out.png").read_bytes() == (assets / "run/previews/step-00000002-00.png").read_bytes()
+    expected = (assets / "run/previews/step-00000002-00.png").read_bytes()
+    assert (assets / "out.png").read_bytes() == expected
+    if mode == "adapter" and fmt == "comfyui":
+        legacy = {key.replace("diffusion_model.", "transformer.", 1): tensor for key, tensor in values.items()}
+        save_file(legacy, output)
+        (assets / "out.png").unlink()
+        assert main_with_local_tokenizers(["generate", str(generation), "--device", "cpu"]) == 0
+        assert (assets / "out.png").read_bytes() == expected

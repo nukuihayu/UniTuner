@@ -86,6 +86,7 @@ IMAGE_SPECS = MappingProxyType(
                 preview=_SHARED_PREVIEW,
                 adapter_base="ideogram4-6",
                 adapter_module="networks.lora_ideogram46",
+                adapter_namespace="diffusion_model",
                 restoration_variants=(),
             ),
             ImageFamilySpec(
