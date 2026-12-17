@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 import torch
+from PIL import Image
 from torch import Tensor
 from transformers import __version__ as transformers_version
 
@@ -92,6 +93,19 @@ def _cache_z_image_batch(
         if repa is not None:
             repa.publish_normalized(entry, pixels[index].unsqueeze(1))
     return entries
+
+
+def _ideogram_pair_bucket(buckets: ImageBuckets, target: Path, reference: Path) -> tuple[int, int] | None:
+    """Share one crop grid for proportional pairs, retaining independent grids for unrelated aspects."""
+    with Image.open(target) as a, Image.open(reference) as b:
+        w, h = a.size
+        rw, rh = b.size
+    # Allow one pixel of rounding when the pair was exported at different scales.
+    if abs(w * rh - rw * h) > max(w, h, rw, rh):
+        return None
+    if buckets.no_upscale and rw * rh < w * h:
+        return buckets.select((rw, rh))
+    return buckets.select((w, h))
 
 
 @torch.no_grad()
@@ -204,7 +218,8 @@ def cache_images(
         if isinstance(vae, Flux2VAE)
         else {"latent_scale": vae.config.scaling_factor, "latent_shift": vae.config.shift_factor}
     )
-    alignment = 16
+    edit_grid = ideogram and bool(reference_indices)
+    alignment = 32 if edit_grid else 16
     if min(resolution) < alignment or any(value % alignment for value in resolution):
         raise ValueError(f"Image cache resolution must be at least {alignment} and divisible by {alignment}")
     parameter = next(vae.parameters())
@@ -228,7 +243,7 @@ def cache_images(
             **({"batch_size": batch_size} if batch_size > 1 else {}),
             "resolution_width_height": list(resolution),
             "reference_bucket_policy": {
-                "geometry": "independent-source-buckets-v1",
+                "geometry": "ideogram-paired-32-v2" if edit_grid else "independent-source-buckets-v1",
                 "no_upscale": False if buckets is None else buckets.no_upscale,
                 "enabled": False if buckets is None else buckets.enabled,
             },
@@ -306,11 +321,9 @@ def cache_images(
         }
     )
     reference_buckets = buckets or ImageBuckets(resolution, alignment=alignment, enabled=False)
-    if ideogram and reference_indices:
-        width, height = reference_buckets.resolution
-        reference_buckets = replace(
-            reference_buckets, alignment=32, resolution=(max(32, width // 32 * 32), max(32, height // 32 * 32))
-        )
+    if edit_grid:
+        # A reference token spans two target cells along each axis.
+        buckets = reference_buckets = replace(reference_buckets, alignment=32)
     previous = load_latent_manifest(destination) if (destination / "manifest.json").exists() else None
     reusable = {} if previous is None else {entry.file: entry for entry in previous.entries}
     entries: list[CacheEntry] = []
@@ -325,7 +338,10 @@ def cache_images(
     for path in progress(files, f"[cache] {family} images"):
         source_hash = file_sha256(path)
         flip = sample_horizontal_flip(flip_probability, seed, source_hash)
-        resolution = resolution if buckets is None else buckets.for_image(path)
+        pair_bucket = None
+        if edit_grid and len(reference_indices) == 1:
+            pair_bucket = _ideogram_pair_bucket(reference_buckets, path, reference_indices[0][path.stem])
+        resolution = pair_bucket or (resolution if buckets is None else buckets.for_image(path))
         prompt = (buckets or ImageBuckets(resolution)).caption(path)
         source_digest = canonical_sha256(
             {
@@ -410,12 +426,16 @@ def cache_images(
                 if isinstance(text, Ideogram46TextEncoder) and isinstance(vae, Ideogram46VAE):
                     reference_latents = tuple(
                         vae.encode(
-                            read_image(index[path.stem], reference_buckets.for_image(index[path.stem]), flip_x=flip)[
-                                None
-                            ].to(parameter.device)
+                            read_image(
+                                index[path.stem],
+                                pair_bucket or reference_buckets.for_image(index[path.stem]),
+                                flip_x=flip,
+                            )[None].to(parameter.device)
                         )[0].cpu()
                         for index in reference_indices
                     )
+                    if pair_bucket is not None and reference_latents[0].shape != latents.shape:
+                        raise ValueError("Ideogram paired target and reference must share a latent grid")
                     caption = text.encode_prompt(prompt, has_reference=bool(reference_latents))
                 elif isinstance(text, Flux2TextEncoder | Flux3TextEncoder) and isinstance(vae, Flux2VAE):
                     reference_latents = tuple(

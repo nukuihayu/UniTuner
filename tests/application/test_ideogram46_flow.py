@@ -150,3 +150,49 @@ adapter_format="{fmt}"
         (assets / "out.png").unlink()
         assert main_with_local_tokenizers(["generate", str(generation), "--device", "cpu"]) == 0
         assert (assets / "out.png").read_bytes() == expected
+
+
+def test_edit_cache_shares_grid_and_crop(assets):
+    """A 3:4 pair previously used different target and reference buckets."""
+    root = assets.as_posix()
+    image = Image.effect_noise((96, 128), 60).convert("RGB")
+    for folder in ("images", "ref"):
+        image.save(assets / folder / "a.png")
+    path = assets / "edit.toml"
+    path.write_text(f'''[model]
+family="ideogram4-6"
+variant="dev"
+weights="{root}/model.safetensors"
+vae="{root}/vae.safetensors"
+text_encoder="{root}/text"
+[dataset.groups.main]
+source="{root}/images"
+reference_sources=["{root}/ref"]
+cache_directory="{root}/cache"
+resolution=[128,128]
+enable_bucket=true
+horizontal_flip_probability=1.0
+''')
+    assert main_with_local_tokenizers(["cache", str(path), "--device", "cpu"]) == 0
+    records = list((assets / "cache").rglob("*.safetensors"))
+    assert len(records) == 2
+    for record in records:
+        values = load_file(record)
+        assert all(side % 2 == 0 for side in values["latents"].shape[-2:])
+        torch.testing.assert_close(values["latents"], values["reference.0"])
+
+
+def test_ideogram_pair_geometry(tmp_path):
+    from unituner.data.cache.images import _ideogram_pair_bucket
+    from unituner.data.media.buckets import ImageBuckets
+
+    target, ref = tmp_path / "target.png", tmp_path / "ref.png"
+    Image.new("RGB", (1776, 2368)).save(target)
+    Image.new("RGB", (888, 1184)).save(ref)
+    grid = ImageBuckets((1024, 1024), alignment=32)
+    assert _ideogram_pair_bucket(grid, target, ref) == (864, 1184)
+    Image.new("RGB", (384, 512)).save(ref)
+    small = ImageBuckets((1024, 1024), alignment=32, no_upscale=True)
+    assert _ideogram_pair_bucket(small, target, ref) == (384, 512)
+    Image.new("RGB", (512, 384)).save(ref)
+    assert _ideogram_pair_bucket(grid, target, ref) is None

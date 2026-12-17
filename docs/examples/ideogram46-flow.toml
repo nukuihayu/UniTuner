@@ -24,7 +24,10 @@ batch_size = 1
 caption_extension = ".txt"
 enable_bucket = true
 # 可选参考图目录，按文件主名匹配目标图。参考图按 32 像素对齐。
-# Optional reference directories, matched by target filename stem.
+# Edit resolutions must be multiples of 32. Rebuild the cache after upgrading.
+# One proportional reference shares the target bucket and center crop.
+# Other aspects and multiple references retain independent 32px buckets.
+# reference_sources = ["data/control"]
 # reference_sources = ["data/ref1", "data/ref2"]
 
 [train]

@@ -9,8 +9,8 @@ class DatasetInputConfig(BaseModel):
     """Describe ordered stem-matched references, masks, layers and aligned controls.
 
     Paths identify directories matched to target filename stems, not independent
-    training samples. Repeated references retain their order. Training references
-    independently use the dataset bucket settings. Equal source dimensions
+    training samples. Repeated references retain their order. Single proportional Ideogram
+    pairs share a 32px bucket. Other references use independent buckets. Equal source dimensions
     yield aligned geometry. Qwen2.1 can override the reference area budget.
     Capability checks reject unsupported conditions before artifact IO.
     """

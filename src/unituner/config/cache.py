@@ -66,6 +66,8 @@ class CacheConfig(BaseModel):
             try:
                 data.validate_for(model.family, model.variant, kind=data.kind)
                 alignment = cache_alignment(model.family)
+                if model.family == ModelFamily.IDEOGRAM46 and data.reference_sources:
+                    alignment = 32
                 if any(size < alignment or size % alignment for size in data.resolution):
                     raise ValueError(f"Cache resolution requires {alignment}-aligned dimensions")
                 if data.wan is not None and model.family != ModelFamily.WAN:
