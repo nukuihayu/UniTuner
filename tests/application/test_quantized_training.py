@@ -34,7 +34,7 @@ def test_public_convrot_training_resume_and_generation(image_assets, algorithm):
     before = packed.read_bytes()
     body = (
         training.read_text()
-        .replace(str(source), str(packed))
+        .replace(source.as_posix(), packed.as_posix())
         .replace('parameter_mode = "full"', 'parameter_mode = "adapter"')
     )
     body = body.replace("[output]", "[output]\nsave_every_updates = 1")
@@ -67,10 +67,10 @@ compile = false
     with TensorReader(adapter) as reader:
         assert not any(key.endswith(("comfy_quant", "weight_scale")) for key in reader.keys())
     generation.write_text(
-        generation.read_text().replace(str(source), str(packed))
+        generation.read_text().replace(source.as_posix(), packed.as_posix())
         + f'''
 [adapter]
-weights = "{adapter}"
+weights = "{adapter.as_posix()}"
 [adapter.config]
 algorithm = "{algorithm}"
 rank = 2
@@ -113,7 +113,14 @@ compile = false
     expected = checkpoint.read_bytes(), adapter.read_bytes()
     assert (
         main_with_local_tokenizers(
-            ["train", str(training), "--resume", str(root / "run/resume/model.state-00000001.safetensors"), "--device", device]
+            [
+                "train",
+                str(training),
+                "--resume",
+                str(root / "run/resume/model.state-00000001.safetensors"),
+                "--device",
+                device,
+            ]
         )
         == 0
     )

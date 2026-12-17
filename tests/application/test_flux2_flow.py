@@ -137,7 +137,7 @@ def configs(root, algorithm, version, variant, count):
                 "weights",
                 "import",
                 str(root / "raw.safetensors"),
-                str(root / "model.safetensors"),
+                (root / "model.safetensors").as_posix(),
                 "--family",
                 "flux2",
                 "--kind",
@@ -154,9 +154,9 @@ def configs(root, algorithm, version, variant, count):
 family = "flux2"
 version = "{version}"
 variant = "{variant}"
-weights = "{root}/model.safetensors"
-vae = "{root}/vae.safetensors"
-text_encoder = "{root}/text"
+weights = "{root.as_posix()}/model.safetensors"
+vae = "{root.as_posix()}/vae.safetensors"
+text_encoder = "{root.as_posix()}/text"
 '''
     references = [str(root / f"ref{index}") for index in range(count)]
     train = (
@@ -164,8 +164,8 @@ text_encoder = "{root}/text"
         + f'''[method]
 {"guidance = 2.0" if version == "dev" else ""}
 [dataset.groups.main]
-source = "{root}/images"
-cache_directory = "{root}/cache"
+source = "{root.as_posix()}/images"
+cache_directory = "{root.as_posix()}/cache"
 resolution = [32,16]
 batch_size = 2
 reference_sources = {json.dumps(references)}
@@ -189,7 +189,7 @@ residency = "resident"
 recompute = "block"
 [output]
 max_resume_checkpoints = 0
-directory = "{root}/run"
+directory = "{root.as_posix()}/run"
 name = "model"
 save_every_updates = 1
 '''
@@ -210,14 +210,14 @@ at_start = true
 {sample}"""
     )
     exported_header = (
-        header.replace(str(root / "model.safetensors"), str(root / "run/weights/model.safetensors"))
+        header.replace((root / "model.safetensors").as_posix(), (root / "run/weights/model.safetensors").as_posix())
         if algorithm == "full"
         else header
     )
-    generation = f'output = "{root}/generated.png"\n' + exported_header + "[sampling]\n" + sample
+    generation = f'output = "{root.as_posix()}/generated.png"\n' + exported_header + "[sampling]\n" + sample
     if algorithm != "full":
         generation += f'''[adapter]
-weights = "{root}/run/weights/model.safetensors"
+weights = "{root.as_posix()}/run/weights/model.safetensors"
 [adapter.config]
 algorithm = "{algorithm}"
 rank = 2

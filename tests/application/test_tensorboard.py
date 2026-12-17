@@ -44,13 +44,19 @@ gan = 0.0
         assert (root / "run/weights" / f"model-{update:08d}.safetensors").is_file()
         assert (root / "run/weights" / f"model-{update:08d}.encoder.safetensors").is_file()
         assert (root / "run/resume" / f"model.state-{update:08d}.safetensors").is_file()
-    continuous_logs = [
-        entry for line in capsys.readouterr().out.splitlines() if "update" in (entry := json.loads(line))
-    ]
+
+    def updates():
+        records = (root / "run/logs/model.jsonl").read_text(encoding="utf-8").splitlines()
+        return [event for line in records if (event := json.loads(line)).get("event") == "progress"]
+
+    continuous_logs = updates()
     assert (
-        main_with_local_tokenizers([*args, "--resume", (root / "run/resume/model.state-00000001.safetensors").as_posix()]) == 0
+        main_with_local_tokenizers(
+            [*args, "--resume", (root / "run/resume/model.state-00000001.safetensors").as_posix()]
+        )
+        == 0
     )
-    resumed_logs = [entry for line in capsys.readouterr().out.splitlines() if "update" in (entry := json.loads(line))]
+    resumed_logs = updates()[len(continuous_logs) :]
     runs = sorted(logs.iterdir())
     assert [run.name for run in runs] == ["model"]
     events = EventAccumulator(str(runs[0])).Reload()
@@ -58,7 +64,9 @@ gan = 0.0
     assert [entry["update"] for entry in continuous_logs] == [1, 2]
     assert [entry["update"] for entry in resumed_logs] == [2]
     for entry in continuous_logs + resumed_logs:
-        assert entry["loss"] == entry["metrics"]["loss/generator"]
+        assert float(entry["message"].split("loss=")[1].split()[0]) == pytest.approx(
+            entry["metrics"]["loss/generator"], rel=1e-5
+        )
         assert entry["metrics"]["train/update_microbatches"] == accumulation
         assert entry["metrics"]["train/update_samples"] == 2 * accumulation
         index = entry["update"] - 1

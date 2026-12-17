@@ -112,15 +112,15 @@ def test_public_video_assets_adapters_and_decoded_output(
         save_wan_clip(image, root / "image_encoder/model.safetensors")
     if control:
         save_video(torch.rand(3, 5, 16, 16) * 2 - 1, root / "control.mkv", fps=12)
-    document = f'''output="{root / "out.mkv"}"
+    document = f'''output="{(root / "out.mkv").as_posix()}"
 [model]
-assets = "{root}"
+assets = "{root.as_posix()}"
 family="wan"
 version="{version}"
 variant="{variant}"
-weights="{root / "model0.safetensors"}"
-vae="{root / "vae.safetensors"}"
-text_encoder="{root / "text.safetensors"}"
+weights="{(root / "model0.safetensors").as_posix()}"
+vae="{(root / "vae.safetensors").as_posix()}"
+text_encoder="{(root / "text.safetensors").as_posix()}"
 '''
     document += f'''[sampling]
 prompt="cat"
@@ -134,11 +134,11 @@ solver="{solver}"
 seed=17
 '''
     if variant == "i2v":
-        document += f'conditioning_image="{root / "image.png"}"\n'
+        document += f'conditioning_image="{(root / "image.png").as_posix()}"\n'
     if control:
-        document += f'control_video="{root / "control.mkv"}"\n'
+        document += f'control_video="{(root / "control.mkv").as_posix()}"\n'
     document += f'''[adapter]
-weights="{root / "adapter0.safetensors"}"
+weights="{(root / "adapter0.safetensors").as_posix()}"
 [adapter.config]
 algorithm="{algorithm}"
 rank=2
@@ -146,11 +146,11 @@ alpha=7.0
 '''
     if dual:
         document += f'''[high_noise]
-weights="{root / "model1.safetensors"}"
+weights="{(root / "model1.safetensors").as_posix()}"
 boundary=0.875
 guidance=4.0
 [high_noise.adapter]
-weights="{root / "adapter1.safetensors"}"
+weights="{(root / "adapter1.safetensors").as_posix()}"
 [high_noise.adapter.config]
 algorithm="{algorithm}"
 rank=2
@@ -206,17 +206,17 @@ def test_public_training_preview_and_resume_leave_final_artifacts_exact(
         image.save(source / "frame.png")
     (source / "frame.txt").write_text("cat")
     document = f'''[model]
-assets = "{root}"
+assets = "{root.as_posix()}"
 family="wan"
 version="2.1"
 variant="t2v"
-weights="{root / "train-model.safetensors"}"
-vae="{root / "vae.safetensors"}"
-text_encoder="{root / "text.safetensors"}"
+weights="{(root / "train-model.safetensors").as_posix()}"
+vae="{(root / "vae.safetensors").as_posix()}"
+text_encoder="{(root / "text.safetensors").as_posix()}"
 [dataset.groups.main]
 kind="image"
-source="{source}"
-cache_directory="{root / "cache"}"
+source="{source.as_posix()}"
+cache_directory="{(root / "cache").as_posix()}"
 resolution=[16,16]
 [train]
 max_updates=3
@@ -230,7 +230,7 @@ alpha=7.0
 recompute="block"
 [output]
 max_resume_checkpoints = 0
-directory="{root / "continuous"}"
+directory="{(root / "continuous").as_posix()}"
 name="wan"
 save_every_updates=1
 '''
@@ -249,7 +249,7 @@ save_every_updates=1
         assert main_with_local_tokenizers(["cache", str(path), "--device", "cpu"]) == 0
         assert main_with_local_tokenizers(["train", str(path), "--device", device]) == 0
     preview_document = (
-        document.replace(str(root / "continuous"), str(root / "preview"))
+        document.replace((root / "continuous").as_posix(), (root / "preview").as_posix())
         + """[preview]
 every_updates=1
 at_start=true
@@ -270,7 +270,7 @@ seed=29
     assert len(list((root / "preview/previews").glob("*.mp4"))) == 4
     for filename in ["weights/wan.safetensors", "resume/wan.state-00000003.safetensors"]:
         assert (root / "continuous" / filename).read_bytes() == (root / "preview" / filename).read_bytes()
-    path.write_text(preview_document.replace(str(root / "preview"), str(root / "resumed")))
+    path.write_text(preview_document.replace((root / "preview").as_posix(), (root / "resumed").as_posix()))
     with sdpa_kernel(SDPBackend.MATH):
         assert (
             main_with_local_tokenizers(
@@ -329,17 +329,17 @@ def test_wan22_trains_both_experts_and_resumes_exactly(video_assets, monkeypatch
 family = "wan"
 version = "2.2"
 variant = "t2v"
-assets = "{root}"
-weights = "{root / "low.safetensors"}"
-vae = "{root / "vae.safetensors"}"
-text_encoder = "{root / "text.safetensors"}"
+assets = "{root.as_posix()}"
+weights = "{(root / "low.safetensors").as_posix()}"
+vae = "{(root / "vae.safetensors").as_posix()}"
+text_encoder = "{(root / "text.safetensors").as_posix()}"
 [wan_experts]
-high_noise_weights = "{root / "high.safetensors"}"
+high_noise_weights = "{(root / "high.safetensors").as_posix()}"
 boundary = 0.5
 [dataset.groups.main]
 kind = "image"
-source = "{source}"
-cache_directory = "{root / "cache"}"
+source = "{source.as_posix()}"
+cache_directory = "{(root / "cache").as_posix()}"
 resolution = [16, 16]
 batch_size = 2
 [train]
@@ -349,7 +349,7 @@ seed = 29
 [execution]
 recompute = "block"
 [output]
-directory = "{root / "continuous"}"
+directory = "{(root / "continuous").as_posix()}"
 name = "wan"
 save_every_updates = 1
 max_resume_checkpoints = 0
@@ -411,7 +411,7 @@ max_weight_checkpoints = 1
         else:
             assert low_changed and high_changed
     preview = (
-        document.replace(str(root / "continuous"), str(root / "preview"))
+        document.replace((root / "continuous").as_posix(), (root / "preview").as_posix())
         + """[preview]
 every_updates = 1
 at_start = true
@@ -430,7 +430,7 @@ seed = 29
     with sdpa_kernel(SDPBackend.MATH):
         assert main_with_local_tokenizers(["train", str(path), "--device", "cpu"]) == 0
     assert len(list((root / "preview/previews").glob("*.mp4"))) == 3
-    path.write_text(preview.replace(str(root / "preview"), str(root / "resumed")), encoding="utf-8")
+    path.write_text(preview.replace((root / "preview").as_posix(), (root / "resumed").as_posix()), encoding="utf-8")
     choices = cycle((sigmas[1], sigmas[0]))
     with sdpa_kernel(SDPBackend.MATH):
         assert (
@@ -456,15 +456,15 @@ seed = 29
         assert (root / "resumed" / name).read_bytes() == expected
     low_base = weights / "wan.safetensors" if algorithm == "full" else root / "low.safetensors"
     high_base = weights / "wan.high_noise.safetensors" if algorithm == "full" else root / "high.safetensors"
-    generation = f'''output = "{root / "paired.mkv"}"
+    generation = f'''output = "{(root / "paired.mkv").as_posix()}"
 [model]
 family = "wan"
 version = "2.2"
 variant = "t2v"
-assets = "{root}"
-weights = "{low_base}"
-vae = "{root / "vae.safetensors"}"
-text_encoder = "{root / "text.safetensors"}"
+assets = "{root.as_posix()}"
+weights = "{low_base.as_posix()}"
+vae = "{(root / "vae.safetensors").as_posix()}"
+text_encoder = "{(root / "text.safetensors").as_posix()}"
 [sampling]
 prompt = "cat"
 negative_prompt = "bad"
@@ -477,19 +477,19 @@ seed = 29
 '''
     if algorithm == "lora":
         generation += f'''[adapter]
-weights = "{weights / "wan.safetensors"}"
+weights = "{(weights / "wan.safetensors").as_posix()}"
 [adapter.config]
 algorithm = "lora"
 rank = 2
 alpha = 2.0
 '''
     generation += f'''[high_noise]
-weights = "{high_base}"
+weights = "{high_base.as_posix()}"
 boundary = 0.5
 '''
     if algorithm == "lora":
         generation += f'''[high_noise.adapter]
-weights = "{weights / "wan.high_noise.safetensors"}"
+weights = "{(weights / "wan.high_noise.safetensors").as_posix()}"
 [high_noise.adapter.config]
 algorithm = "lora"
 rank = 2

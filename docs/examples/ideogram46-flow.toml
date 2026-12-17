@@ -1,0 +1,56 @@
+# Ideogram 4.6 dev · 本地官方浮点权重 / local floating-point release
+# uv run unituner cache docs/examples/ideogram46-flow.toml --device cuda
+# uv run unituner train docs/examples/ideogram46-flow.toml --device cuda
+# 全参训练时改为 parameter_mode = "full" 并删除整个 [train.adapter] 段。
+# For full tuning, remove [train.adapter] and set parameter_mode = "full".
+# The text projection stays frozen. No assistant LoRA or prompt rewriting is applied.
+[model]
+family = "ideogram4-6"
+variant = "dev"
+weights = "weights/Ideogram-4.6-dev/transformer"
+vae = "weights/Ideogram-4.6-dev/vae/diffusion_pytorch_model.safetensors"
+text_encoder = "weights/Ideogram-4.6-dev/text_encoder"
+
+[model.text.tokenizer]
+source = "weights/Ideogram-4.6-dev/tokenizer"
+offline = true
+
+[dataset.groups.main]
+kind = "image"
+source = "data/images"
+cache_directory = "cache/ideogram46"
+resolution = [1024, 1024]
+batch_size = 1
+caption_extension = ".txt"
+enable_bucket = true
+# 可选参考图目录，按文件主名匹配目标图。参考图按 32 像素对齐。
+# Edit resolutions must be multiples of 32. Rebuild the cache after upgrading.
+# One proportional reference shares the target bucket and center crop.
+# Other aspects and multiple references retain independent 32px buckets.
+# reference_sources = ["data/control"]
+# reference_sources = ["data/ref1", "data/ref2"]
+
+[train]
+parameter_mode = "adapter"
+# Optional for vanilla LoRA. Omit for full training.
+# adapter_scope = "simpletuner"
+max_updates = 1000
+learning_rate = 0.0001
+seed = 42
+# Resolution-dependent logit-normal sampling, mu=0 and std=1.5 at 512x512.
+timestep_sampling = "shifted"
+
+[train.adapter]
+algorithm = "lora"
+rank = 16
+alpha = 16.0
+
+[execution]
+precision = "bf16"
+residency = "resident"
+recompute = "block"
+
+[output]
+directory = "runs/ideogram46"
+name = "model"
+save_every_updates = 100

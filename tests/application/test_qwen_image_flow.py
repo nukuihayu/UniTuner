@@ -85,9 +85,9 @@ def test_qwen_cache_train_resume_preview_and_generation(tmp_path, variant, algor
         header = f'''[model]
 family = "qwen-image"
 variant = "{variant}"
-weights = "{root}/model.safetensors"
-vae = "{root}/vae.safetensors"
-text_encoder = "{root}/text"
+weights = "{root.as_posix()}/model.safetensors"
+vae = "{root.as_posix()}/vae.safetensors"
+text_encoder = "{root.as_posix()}/text"
 text_source_format = "qwen"
 '''
         reference_dirs = [str(root / f"ref{index}") for index in range(count)]
@@ -95,8 +95,8 @@ text_source_format = "qwen"
         train = (
             header
             + f'''[dataset.groups.main]
-source = "{root}/images"
-cache_directory = "{root}/cache"
+source = "{root.as_posix()}/images"
+cache_directory = "{root.as_posix()}/cache"
 resolution = [32,16]
 batch_size = 2
 reference_sources = {json.dumps(reference_dirs)}
@@ -125,7 +125,7 @@ residency = "resident"
 recompute = "block"
 [output]
 max_resume_checkpoints = 0
-directory = "{root}/run"
+directory = "{root.as_posix()}/run"
 name = "model"
 save_every_updates = 1
 '''
@@ -197,16 +197,16 @@ conditioning_resize = "output"
         )
         for name in ("resume/model.state-00000003.safetensors", "weights/model.safetensors"):
             assert (root / "run" / name).read_bytes() == checkpoints[name]
-        generation = 'output = "' + str(root / "generated.png") + '"\n'
+        generation = 'output = "' + (root / "generated.png").as_posix() + '"\n'
         generation += (
-            header.replace(str(root / "model.safetensors"), str(root / "run/weights/model.safetensors"))
+            header.replace((root / "model.safetensors").as_posix(), (root / "run/weights/model.safetensors").as_posix())
             if algorithm == "full"
             else header
         )
         generation += "[sampling]\n" + sample
         if algorithm != "full":
             generation += f'''[adapter]
-weights = "{root}/run/weights/model.safetensors"
+weights = "{root.as_posix()}/run/weights/model.safetensors"
 [adapter.config]
 algorithm = "{algorithm}"
 rank = 2

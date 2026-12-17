@@ -9,8 +9,8 @@ class DatasetInputConfig(BaseModel):
     """Describe ordered stem-matched references, masks, layers and aligned controls.
 
     Paths identify directories matched to target filename stems, not independent
-    training samples. Repeated references retain their order. Training references
-    independently use the dataset bucket settings. Equal source dimensions
+    training samples. Repeated references retain their order. Single proportional Ideogram
+    pairs share a 32px bucket. Other references use independent buckets. Equal source dimensions
     yield aligned geometry. Qwen2.1 can override the reference area budget.
     Capability checks reject unsupported conditions before artifact IO.
     """
@@ -62,7 +62,7 @@ class DatasetInputConfig(BaseModel):
         elif family == "minimax-h3-image":
             if len(references) > 16:
                 raise ValueError("MiniMaxH3-Image accepts at most 16 image references")
-        elif references and family not in ("flux2", "qwen-image-2-1"):
+        elif references and family not in ("flux2", "qwen-image-2-1", "ideogram4-6"):
             raise ValueError(f"{family} does not support dataset.reference_sources")
         if self.control_source is not None and family != "wan":
             raise ValueError(f"{family} does not support aligned dataset.control_source")

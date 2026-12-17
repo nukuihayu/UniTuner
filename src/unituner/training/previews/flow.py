@@ -22,6 +22,10 @@ from unituner.models.flux2.transformer import Flux2Transformer
 from unituner.models.flux2.vae import Flux2VAE
 from unituner.models.flux3.inference.conditioning import build_flux3_references
 from unituner.models.flux3.transformer import Flux3Transformer
+from unituner.models.ideogram46.sampling import build_references as ideogram_references
+from unituner.models.ideogram46.text import Ideogram46TextEncoder
+from unituner.models.ideogram46.transformer import Ideogram46Transformer
+from unituner.models.ideogram46.vae import Ideogram46VAE
 from unituner.models.image import model_latent_channels, validate_model_selection
 from unituner.models.moss_image.inference.conditioning import encode_references
 from unituner.models.moss_image.transformer import MossImageTransformer
@@ -33,7 +37,14 @@ if TYPE_CHECKING:
     from unituner.models.components.image_encoders import PromptTextEncoder
     from unituner.models.flux.text.encoder import FluxTextEncoder
 
-type CachedImageModel = FluxTransformer | Flux2Transformer | Flux3Transformer | MossImageTransformer | ZImageTransformer
+type CachedImageModel = (
+    Ideogram46Transformer
+    | FluxTransformer
+    | Flux2Transformer
+    | Flux3Transformer
+    | MossImageTransformer
+    | ZImageTransformer
+)
 type PreviewCaptions = tuple[tuple[Caption | FluxTextFeatures, Caption | None], ...]
 
 
@@ -55,6 +66,11 @@ class ImagePreviews(CaptionCache[PreviewCaptions]):
         if isinstance(model, FluxTransformer):
             flux_text = cast("FluxTextEncoder", text)
             return tuple((flux_text.encode([sample.prompt]), None) for sample in config.preview.samples)
+        if isinstance(text, Ideogram46TextEncoder):
+            return tuple(
+                (text.encode_prompt(s.prompt, has_reference=bool(s.reference_images)), None)
+                for s in config.preview.samples
+            )
         encoder = cast("PromptTextEncoder", text)
         default_negative = " " if isinstance(model, Flux2Transformer) else ""
         requires_negative = isinstance(model, MossImageTransformer) or (
@@ -100,6 +116,8 @@ class ImagePreviews(CaptionCache[PreviewCaptions]):
             condition, references = None, ()
             if isinstance(model, FluxTransformer):
                 condition = build_flux_condition(cast(FluxVAE, vae), sample, variant=model.config.variant)
+            elif isinstance(vae, Ideogram46VAE):
+                references = ideogram_references(vae, sample.reference_images)
             elif isinstance(model, Flux2Transformer):
                 references = build_flux2_references(
                     cast(Flux2VAE, vae),

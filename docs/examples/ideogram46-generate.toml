@@ -1,0 +1,30 @@
+# uv run unituner generate docs/examples/ideogram46-generate.toml --device cuda
+# Use the weights produced by ideogram46-flow.toml. Remove both adapter tables for the base model.
+output = "runs/ideogram46/sample.png"
+
+[model]
+family = "ideogram4-6"
+variant = "dev"
+weights = "weights/Ideogram-4.6-dev/transformer"
+vae = "weights/Ideogram-4.6-dev/vae/diffusion_pytorch_model.safetensors"
+text_encoder = "weights/Ideogram-4.6-dev/text_encoder"
+
+[model.text.tokenizer]
+source = "weights/Ideogram-4.6-dev/tokenizer"
+offline = true
+
+[sampling]
+prompt = "A vintage letterpress poster of a sailboat with the words 'OPEN WATER'"
+width = 1024
+height = 1024
+steps = 12
+seed = 42
+# reference_images = ["data/ref1/boat.png"]
+
+[adapter]
+weights = "runs/ideogram46/weights/model.safetensors"
+
+[adapter.config]
+algorithm = "lora"
+rank = 16
+alpha = 16.0

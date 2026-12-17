@@ -69,11 +69,23 @@ class LatentManifest(BaseModel):
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     schema_version: Literal[1] = 1
-    family: Literal["z-image", "moss-image", "flux", "flux2", "flux3", "qwen-image", "qwen-image-2-1", "krea2"] = (
-        "z-image"
-    )
+    family: Literal[
+        "ideogram4-6", "z-image", "moss-image", "flux", "flux2", "flux3", "qwen-image", "qwen-image-2-1", "krea2"
+    ] = "z-image"
     variant: (
-        Literal["dev", "kontext", "fill", "base", "distilled", "turbo", "original", "edit", "edit-2509", "edit-2511", "layered"]
+        Literal[
+            "dev",
+            "kontext",
+            "fill",
+            "base",
+            "distilled",
+            "turbo",
+            "original",
+            "edit",
+            "edit-2509",
+            "edit-2511",
+            "layered",
+        ]
         | None
     ) = None
     version: Literal["dev", "klein-4b", "klein-9b"] | None = None
@@ -121,6 +133,9 @@ def _record_keys(layout: str) -> set[str]:
         if qwen[1] == "edit" and qwen[2] == "0":
             raise ValueError("Original Qwen edit cache requires references")
         return {"latents", "caption", *(f"reference.{index}" for index in range(int(qwen[2])))}
+    ideogram = re.fullmatch(r"ideogram4-6/CHW\+LD\+R(0|[1-9][0-9]*)", layout)
+    if ideogram is not None:
+        return {"latents", "caption", *(f"reference.{index}" for index in range(int(ideogram[1])))}
     flux2 = re.fullmatch(r"flux2/(dev|klein-4b|klein-9b)/(base|distilled)/CHW\+LD\+R(0|[1-9][0-9]*)", layout)
     if flux2 is not None:
         return {"latents", "caption", *(f"reference.{index}" for index in range(int(flux2[3])))}
@@ -268,6 +283,9 @@ def validate_latent_entry(
         if manifest.family == "moss-image" and manifest.variant == "edit":
             count = sum(key.startswith("reference.") for key in reader.keys())
             layout = f"moss-image/edit/CHW+LD+R{count}"
+        if manifest.family == "ideogram4-6":
+            count = sum(key.startswith("reference.") for key in reader.keys())
+            layout = f"ideogram4-6/CHW+LD+R{count}"
         if manifest.family == "flux2":
             count = sum(key.startswith("reference.") for key in reader.keys())
             layout = f"flux2/{manifest.version}/{manifest.variant}/CHW+LD+R{count}"
@@ -290,6 +308,7 @@ def validate_latent_entry(
 def load_latent_manifest(directory: Path, *, validation_workers: int = 4) -> LatentManifest:
     """Preflight immutable cache files once before entering the training hot loop."""
     manifest = read_latent_manifest(directory)
+
     def validate(entry: CacheEntry) -> None:
         validate_latent_entry(directory, manifest, entry, release_cache=True)
 

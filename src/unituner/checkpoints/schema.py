@@ -27,7 +27,12 @@ def build_resume_identity(
     """
     # Omit default policies; include numerical overrides.
     default_policies = {
-        "train": {"include_layers": ((),), "exclude_layers": ((),), "optimizer": (DEFAULT_ADAMW_CONFIG,)},
+        "train": {
+            "adapter_scope": ("native",),
+            "include_layers": ((),),
+            "exclude_layers": ((),),
+            "optimizer": (DEFAULT_ADAMW_CONFIG,),
+        },
         "method": {"layersync": (None,), "tread": (None,), "repa": (None,), "wavelet": (None,)},
         "execution": {
             "use_pinned_memory_for_block_swap": (None, False),
@@ -60,6 +65,8 @@ def build_resume_identity(
         or (config.model.family != ModelFamily.MINIMAX_H3 and config.train.timestep_sampling == "uniform")
     ):
         values["train"].pop("timestep_sampling")
+    elif config.model.family == ModelFamily.IDEOGRAM46:
+        values["training_sigma_policy"] = "ideogram46/resolution-logit-normal/1"
     elif config.model.family != ModelFamily.MINIMAX_H3:
         values["training_sigma_policy"] = "model-grid/1000/uniform-index/fp32/1"
     # Paired geometry is unchanged; a newly explicit inactive option must not

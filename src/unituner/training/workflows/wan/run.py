@@ -27,6 +27,7 @@ from unituner.models.wan.data.batching import build_wan_batches
 from unituner.models.wan.data.cache.storage import load_wan_manifest, read_wan_record
 from unituner.models.wan.loading import load_wan, save_wan
 from unituner.precision import FLOAT_DTYPES
+from unituner.training.adapter_scope import training_targets
 from unituner.training.contracts import RunState, StepResult
 from unituner.training.engine import run_updates
 from unituner.training.integrations.wan.binding import WanBinding
@@ -239,7 +240,9 @@ def train_wan(
             ParameterInstallation(
                 model,
                 adapter=adapter,
-                targets=binding.adapter_targets() if adapter is not None else None,
+                targets=training_targets(config.model.family, config.train.adapter_scope, binding.adapter_targets())
+                if adapter is not None
+                else None,
                 adapter_device=device,
                 adapter_dtype=torch.float32,
                 include_layers=config.train.include_layers,
@@ -253,7 +256,11 @@ def train_wan(
                 ParameterInstallation(
                     high_model,
                     adapter=adapter,
-                    targets=high_binding.adapter_targets() if adapter is not None else None,
+                    targets=training_targets(
+                        config.model.family, config.train.adapter_scope, high_binding.adapter_targets()
+                    )
+                    if adapter is not None
+                    else None,
                     adapter_device=device,
                     adapter_dtype=torch.float32,
                     include_layers=config.train.include_layers,

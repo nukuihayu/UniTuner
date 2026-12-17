@@ -13,6 +13,7 @@ from unituner.models.flux2.inference import sampling as flux2_sampling
 from unituner.models.flux2.transformer import Flux2Transformer
 from unituner.models.flux3.inference import sampling as flux3_sampling
 from unituner.models.flux3.transformer import Flux3Transformer
+from unituner.models.ideogram46.transformer import Ideogram46Transformer
 from unituner.models.image import ImageModel
 from unituner.models.krea2.conditioning import Krea2TextFeatures
 from unituner.models.krea2.inference import sampling as krea2_sampling
@@ -46,6 +47,18 @@ def generate_latents(
     The model family selects its feature contract and supported conditions. Explicit
     unsupported inputs raise; no family falls back to another model implementation."""
     with inference_attention(sampling.attention_backend):
+        if isinstance(model, Ideogram46Transformer):
+            from unituner.models.ideogram46.sampling import generate_latents as ideogram_latents
+
+            if (
+                not isinstance(positive, Caption)
+                or negative is not None
+                or condition is not None
+                or inpainting_mask is not None
+                or vae_factor not in (None, 16)
+            ):
+                raise ValueError("Ideogram 4.6 requires a positive caption and stride-16 latents")
+            return ideogram_latents(model, positive, sampling, references)
         if isinstance(model, FluxTransformer):
             if not isinstance(positive, FluxTextFeatures) or (
                 negative is not None and (not isinstance(negative, Caption))

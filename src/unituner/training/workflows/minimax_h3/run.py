@@ -34,6 +34,7 @@ from unituner.models.minimax_h3.data.cache.storage import (
 )
 from unituner.models.minimax_h3.loading import load_minimax_h3, save_minimax_h3
 from unituner.precision import FLOAT_DTYPES
+from unituner.training.adapter_scope import training_targets
 from unituner.training.contracts import RunState, StepResult
 from unituner.training.engine import run_updates
 from unituner.training.integrations.minimax_h3.binding import MiniMaxH3Binding
@@ -142,7 +143,9 @@ def train_minimax_h3(config: TrainingConfig, *, device: torch.device, resume: Pa
             ParameterInstallation(
                 model,
                 adapter=adapter,
-                targets=binding.adapter_targets() if adapter is not None else None,
+                targets=training_targets(config.model.family, config.train.adapter_scope, binding.adapter_targets())
+                if adapter is not None
+                else None,
                 adapter_device=device,
                 adapter_dtype=torch.float32,
                 include_layers=config.train.include_layers,

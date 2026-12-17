@@ -11,13 +11,18 @@ from unituner.adapters.attachment import AdapterAttachment, LinearBranch
 from unituner.adapters.config import AdapterConfig
 from unituner.adapters.construction import build_branch
 from unituner.adapters.lokr import LoKr
-from unituner.artifacts.formats.adapters import AdapterTargetKeys, adapter_key_map, convert_adapter_keys
+from unituner.artifacts.formats.adapters import (
+    AdapterTargetKeys,
+    adapter_key_map,
+    adapter_prefixes,
+    convert_adapter_keys,
+)
 from unituner.artifacts.formats.projection_slices import (
     AdapterProjectionSlice,
     join_projection_state,
     publish_sliced_adapter,
 )
-from unituner.artifacts.tensors import iter_tensors
+from unituner.artifacts.tensors import TensorReader, iter_tensors, resolve_shards
 from unituner.models.components.quantized import linear_dtype
 
 
@@ -97,6 +102,7 @@ class LoadedAdapter:
         config: AdapterConfig,
         targets: Mapping[str, nn.Linear],
         *,
+        family: str | None = None,
         external_prefixes: Mapping[str, str] | None = None,
         projection_layout: Mapping[str, Sequence[AdapterProjectionSlice]] | None = None,
     ) -> None:
@@ -108,6 +114,31 @@ class LoadedAdapter:
         if len({id(projection) for projection in targets.values()}) != len(targets):
             raise ValueError("Adapter projections must be unique")
         published = dict(iter_tensors(path))
+        if (
+            family is not None
+            and config.algorithm == "lora"
+            and any(k.endswith((".lora_A.weight", ".lora_B.weight")) for k in published)
+        ):
+            from unituner.artifacts.formats.diffusers_adapters import native_lora_state
+
+            metadata = {}
+            for shard in resolve_shards(path):
+                with TensorReader(shard) as reader:
+                    for key, value in reader.metadata().items():
+                        if (
+                            key in ("network_alpha", "lora_adapter_metadata")
+                            and metadata.setdefault(key, value) != value
+                        ):
+                            raise ValueError(f"Conflicting PEFT metadata across shards: {key}")
+            published = native_lora_state(published, targets, family=family, rank=config.rank, metadata=metadata)
+            projection_layout = None
+            external_prefixes = {name: name for name in targets}
+        elif family == "ideogram4-6" and external_prefixes is not None:
+            # Older Ideogram exports used transformer.* (LoRA) or lycoris_*.
+            # Choose a single layout per file so mixed namespaces still fail validation.
+            legacy = "transformer." if config.algorithm == "lora" else "lycoris_"
+            if published and all(key.startswith(legacy) for key in published):
+                external_prefixes = adapter_prefixes(targets, algorithm=config.algorithm)
         # Partial adapters contain complete factors for a subset of known native
         # projections. Exact key/shape validation below still rejects unknown or
         # incomplete factors, including incomplete fused projection slices.

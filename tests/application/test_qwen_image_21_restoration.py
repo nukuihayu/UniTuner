@@ -78,18 +78,18 @@ def test_qwen21_restoration_shared_runner_resume_preview_and_export(tmp_path, al
         header = f'''[model]
 family = "qwen-image-2-1"
 variant = "base"
-weights = "{root}/model.safetensors"
-vae = "{root}/vae.safetensors"
-text_encoder = "{root}/text"
+weights = "{root.as_posix()}/model.safetensors"
+vae = "{root.as_posix()}/vae.safetensors"
+text_encoder = "{root.as_posix()}/text"
 text_source_format = "transformers"
 '''
         text = (
             header
             + f'''[dataset.groups.main]
 kind = "restoration"
-source = "{root}/high"
-low_quality_source = "{root}/low"
-cache_directory = "{root}/cache"
+source = "{root.as_posix()}/high"
+low_quality_source = "{root.as_posix()}/low"
+cache_directory = "{root.as_posix()}/cache"
 resolution = [{width},{height}]
 batch_size = {1 if algorithm == "lora" else 2}
 horizontal_flip_probability = 0.0
@@ -125,7 +125,7 @@ precision = "fp32"
 recompute = "block"
 [output]
 max_resume_checkpoints = 0
-directory = "{root}/run"
+directory = "{root.as_posix()}/run"
 name = "model"
 save_every_updates = 1
 '''
@@ -145,7 +145,7 @@ save_every_updates = 1
             path.relative_to(root / "run").as_posix(): path.read_bytes()
             for path in (root / "run").rglob("*.safetensors")
         }
-        configuration.write_text(text.replace(f"{root}/run", f"{root}/resume"))
+        configuration.write_text(text.replace(f"{root.as_posix()}/run", f"{root.as_posix()}/resume"))
         assert (
             command(
                 ["train", str(configuration), "--resume", str(root / "run/resume/model.state-00000001.safetensors")]
@@ -159,7 +159,7 @@ save_every_updates = 1
         ):
             assert (root / "resume" / name).read_bytes() == files[name]
         preview = (
-            text.replace(f"{root}/run", f"{root}/preview")
+            text.replace(f"{root.as_posix()}/run", f"{root.as_posix()}/preview")
             + """[preview]
 every_updates = 1
 at_start = true
@@ -176,18 +176,20 @@ num_images = 1
             assert (root / "preview" / name).read_bytes() == files[name]
         # Reload the public full/adapter and encoder artifacts into staged inference.
         restore = (
-            f'''input = "{root}/low/a.png"
-output = "{root}/restored.png"
+            f'''input = "{root.as_posix()}/low/a.png"
+output = "{root.as_posix()}/restored.png"
 prompt = "restore colors"
-encoder_weights = "{root}/run/weights/model.encoder.safetensors"
+encoder_weights = "{root.as_posix()}/run/weights/model.encoder.safetensors"
 '''
             + header
         )
         if algorithm == "full":
-            restore = restore.replace(f"{root}/model.safetensors", f"{root}/run/weights/model.safetensors")
+            restore = restore.replace(
+                f"{root.as_posix()}/model.safetensors", f"{root.as_posix()}/run/weights/model.safetensors"
+            )
         else:
             restore += f'''[adapter]
-weights = "{root}/run/weights/model.safetensors"
+weights = "{root.as_posix()}/run/weights/model.safetensors"
 [adapter.config]
 algorithm = "{algorithm}"
 rank = 2
@@ -213,7 +215,9 @@ alpha = 3.0
         with Image.new("RGB", (19, 13), (37, 83, 149)) as image:
             image.save(root / "odd.png")
         path.write_text(
-            restore.replace(f"{root}/low/a.png", f"{root}/odd.png").replace("restored.png", "odd-restored.png")
+            restore.replace(f"{root.as_posix()}/low/a.png", f"{root.as_posix()}/odd.png").replace(
+                "restored.png", "odd-restored.png"
+            )
         )
         assert command(["restore", str(path)]) == 0
         with Image.open(root / "odd-restored.png") as image:

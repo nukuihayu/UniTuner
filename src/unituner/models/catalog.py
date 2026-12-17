@@ -9,6 +9,7 @@ from typing import Literal
 class ModelFamily(StrEnum):
     """Canonical family identities independent of Python import paths."""
 
+    IDEOGRAM46 = "ideogram4-6"
     Z_IMAGE = "z-image"
     MOSS_IMAGE = "moss-image"
     FLUX = "flux"
@@ -72,6 +73,22 @@ IMAGE_SPECS = MappingProxyType(
     {
         spec.family: spec
         for spec in (
+            ImageFamilySpec(
+                family=ModelFamily.IDEOGRAM46,
+                backbone=ModelFamily.IDEOGRAM46,
+                vae=ModelFamily.IDEOGRAM46,
+                text=ModelFamily.IDEOGRAM46,
+                loader="unituner.models.ideogram46.loading:load_ideogram46",
+                saver="unituner.models.ideogram46.loading:save_ideogram46",
+                binding="unituner.training.integrations.ideogram46.binding:Ideogram46Binding",
+                projections="unituner.models.ideogram46.transformer:adapter_projections",
+                generation=_SHARED_GENERATION,
+                preview=_SHARED_PREVIEW,
+                adapter_base="ideogram4-6",
+                adapter_module="networks.lora_ideogram46",
+                adapter_namespace="diffusion_model",
+                restoration_variants=(),
+            ),
             ImageFamilySpec(
                 family=ModelFamily.Z_IMAGE,
                 backbone=ModelFamily.Z_IMAGE,

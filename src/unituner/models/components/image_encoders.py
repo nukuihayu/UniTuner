@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from unituner.models.flux2.text.encoder import Flux2TextEncoder
     from unituner.models.flux2.vae import Flux2VAE
     from unituner.models.flux3.text.encoder import Flux3TextEncoder
+    from unituner.models.ideogram46.text import Ideogram46TextEncoder
     from unituner.models.krea2.text.encoder import Krea2TextEncoder
     from unituner.models.moss_image.text.encoder import MossImageTextEncoder
     from unituner.models.qwen_image.text.encoder import QwenImageTextEncoder
@@ -28,7 +29,9 @@ if TYPE_CHECKING:
     type PromptTextEncoder = (
         Flux2TextEncoder | Flux3TextEncoder | MossImageTextEncoder | QwenImageTextEncoder | ZImageTextEncoder
     )
-    type ImageTextEncoder = PromptTextEncoder | FluxTextEncoder | Krea2TextEncoder | QwenImage21TextEncoder
+    type ImageTextEncoder = (
+        Ideogram46TextEncoder | PromptTextEncoder | FluxTextEncoder | Krea2TextEncoder | QwenImage21TextEncoder
+    )
 
 type ImageVAE = FluxVAE | Flux2VAE | QwenImageVAE | QwenImage21VAE | ZImageVAE
 
@@ -38,6 +41,10 @@ def load_image_vae(
 ) -> ImageVAE:
     """Load a frozen FP32 VAE with the selected family's native geometry."""
     match image_family_spec(family).vae:
+        case "ideogram4-6":
+            from unituner.models.ideogram46.loading import load_ideogram46_vae
+
+            vae = load_ideogram46_vae(path, device=device)
         case "z-image":
             from unituner.models.z_image.loading import load_z_image_vae
 
@@ -70,6 +77,10 @@ def load_image_text(model: EncoderModelConfig, *, device: torch.device) -> Image
     path = Path(model.text_encoder)
     spec = image_family_spec(model.family)
     family = spec.text
+    if family == ModelFamily.IDEOGRAM46:
+        from unituner.models.ideogram46.text import load_ideogram46_text
+
+        return load_ideogram46_text(path, device=device, text_config=model.text)
     if family == ModelFamily.FLUX:
         from unituner.models.flux.text.encoder import load_flux_text
 
@@ -93,7 +104,9 @@ def load_image_text(model: EncoderModelConfig, *, device: torch.device) -> Image
             if not tokenizer.is_dir():
                 raise ValueError(f"{model.family} requires a local model.assets/tokenizer directory")
             text_config = text_config.model_copy(
-                update={"tokenizer": text_config.tokenizer.model_copy(update={"source": str(tokenizer), "offline": True})}
+                update={
+                    "tokenizer": text_config.tokenizer.model_copy(update={"source": str(tokenizer), "offline": True})
+                }
             )
         dtype = torch.bfloat16 if spec.inference_precision == "bf16" else torch.float32
         return load_flux2_text(path, version=version, device=device, dtype=dtype, text_config=text_config)

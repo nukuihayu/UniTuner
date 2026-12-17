@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from unituner.training.integrations.flux.binding import FluxBinding
     from unituner.training.integrations.flux2.binding import Flux2Binding
     from unituner.training.integrations.flux3.binding import Flux3Binding
+    from unituner.training.integrations.ideogram46.binding import Ideogram46Binding
     from unituner.training.integrations.krea2.binding import Krea2Binding
     from unituner.training.integrations.moss_image.binding import MossImageBinding
     from unituner.training.integrations.qwen_image.binding import QwenImageBinding
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 
 type ImageBinding = (
     FluxBinding
+    | Ideogram46Binding
     | Flux2Binding
     | Flux3Binding
     | Krea2Binding

@@ -8,20 +8,13 @@ import torch
 from torch import Tensor
 from transformers import AutoConfig, AutoProcessor, PreTrainedTokenizerBase
 from transformers.models.qwen3_vl.configuration_qwen3_vl import Qwen3VLConfig, Qwen3VLTextConfig
-from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextModel, Qwen3VLTextRotaryEmbedding
+from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLTextModel
 from transformers.models.qwen3_vl.processing_qwen3_vl import Qwen3VLProcessor
 
-from unituner.artifacts.tensors import iter_tensors
 from unituner.config.text import DEFAULT_TEXT_CONFIG, TextEncodingConfig
 from unituner.models.components.conditioning import Caption
 from unituner.models.components.text_artifacts import text_config_path
-from unituner.models.components.text_loading import (
-    language_weight_prefix,
-    load_text_state,
-    prepare_text_model,
-    text_dtype,
-    text_weight_path,
-)
+from unituner.models.components.text_loading import text_dtype
 from unituner.models.flux3.conditioning import Flux3Tokens, text_tokens
 from unituner.models.text_assets import tokenizer_directory
 
@@ -145,23 +138,7 @@ def load_flux3_text(
     if processor.chat_template is None:
         raise ValueError("FLUX3 text requires a local processor chat template")
     processor.tokenizer.padding_side = "right"
-    config._attn_implementation = "sdpa"
-    path = text_weight_path(directory)
-    with torch.device("meta"):
-        model = Qwen3VLTextModel(config)
-    prefix = language_weight_prefix(path, ("model.language_model.", "language_model.", "model.", ""))
-    tensors: dict[str, Tensor] = {}
-    for original, tensor in iter_tensors(path):
-        if prefix and original.startswith(("model.visual.", "visual.", "lm_head.")):
-            continue
-        if not original.startswith(prefix):
-            raise ValueError(f"Unexpected FLUX3 text weight namespace: {original}")
-        key = original[len(prefix) :]
-        if key in tensors:
-            raise ValueError(f"Duplicate FLUX3 text tensor: {original}")
-        tensors[key] = tensor
-    load_text_state(model, tensors, dtype=dtype, label="FLUX3 text tensor")
-    with torch.device("cpu"):
-        model.rotary_emb = Qwen3VLTextRotaryEmbedding(config)
-    prepare_text_model(model, text_config, family="qwen3-vl", device=device)
+    from unituner.models.components.qwen3_vl import load_language_tower
+
+    model = load_language_tower(directory, config, text_config, device, dtype, label="FLUX3")
     return Flux3TextEncoder(processor, model)

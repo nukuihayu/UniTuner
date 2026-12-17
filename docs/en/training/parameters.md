@@ -44,7 +44,7 @@ uv run unituner train train.toml --device cuda --set 'dataset.groups.main.batch_
 
 | Parameter | Type / choices | Default | How to fill |
 | --- | --- | --- | --- |
-| `family` | "z-image", "moss-image", "flux", "flux2", "flux3", "qwen-image", "qwen-image-2-1", "krea2", "wan", "minimax-h3", "minimax-h3-image" | `required` | Model family; match the checkpoint before selecting variant/version. |
+| `family` | "z-image", "moss-image", "flux", "flux2", "flux3", "ideogram4-6", "qwen-image", "qwen-image-2-1", "krea2", "wan", "minimax-h3", "minimax-h3-image" | `required` | Model family; match the checkpoint before selecting variant/version. |
 | `variant` | string | `required` | Checkpoint variant, such as base/turbo, dev or original; use matching weights. |
 | `version` | "dev", "klein-4b", "klein-9b", "2.1", "2.2" / null | `null` | Only FLUX.2 and Wan: dev/klein-4b/klein-9b or 2.1/2.2 respectively. |
 | `vae` | string / null | `null` | Matching local VAE weights, required for caching, previews and inference. |
@@ -157,6 +157,7 @@ Alternatively pass `--cache.batch-size 16` to the cache command. Shared training
 | --- | --- | --- | --- |
 | `parameter_mode` | "adapter", "full" | `"adapter"` | adapter trains an adapter; full trains the base and requires removing train.adapter. |
 | `adapter` | object / null | `null` | Adapter table: training algorithm under train.adapter; inference weights and config under adapter. |
+| `adapter_scope` | "native", "simpletuner" | `"native"` | For vanilla LoRA, `simpletuner` selects architecture-specific projections before include/exclude. Changing the scope requires a new run. |
 | `include_layers` | [string, …] | `[]` | Native layer/module/parameter globs; empty selects all eligible targets, not ComfyUI export keys. |
 | `exclude_layers` | [string, …] | `[]` | Remove matching targets after include_layers; exclusions take precedence. |
 | `learning_rate` | number；≥ 0 | `0.0001` | Base AdamW learning rate; tune against previews and losses while holding data/rank fixed. |

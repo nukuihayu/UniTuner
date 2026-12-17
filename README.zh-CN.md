@@ -79,7 +79,7 @@ uv run --no-dev unituner train train.toml --device cuda \
 
 | 任务类型 | 家族 |
 | --- | --- |
-| 图像 | Z-Image · FLUX · FLUX.2 · FLUX3 · MOSS Image · Qwen Image · Qwen Image 2.1 · Krea2 · MiniMax-H3-Image |
+| 图像 | Z-Image · FLUX · FLUX.2 · FLUX3 · [Ideogram 4.6](docs/examples/ideogram46-flow.toml) ([推理](docs/examples/ideogram46-generate.toml)) · MOSS Image · Qwen Image · Qwen Image 2.1 · Krea2 · MiniMax-H3-Image |
 | 视频 | Wan 2.1 / 2.2 |
 | 音视频 | MiniMaxH3 |
 

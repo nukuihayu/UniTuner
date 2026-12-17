@@ -379,7 +379,7 @@ temporal_fine_bands={1 if fps != 24 else 0}
 """
             preview_path = tmp_path / "preview.toml"
             preview_document = (
-                document.replace((tmp_path / "continuous").as_posix(), str(tmp_path / "previewed")) + preview
+                document.replace((tmp_path / "continuous").as_posix(), (tmp_path / "previewed").as_posix()) + preview
             )
             preview_path.write_text(preview_document)
             assert main_with_local_tokenizers(["train", str(preview_path), "--device", device]) == 0
@@ -390,7 +390,7 @@ temporal_fine_bands={1 if fps != 24 else 0}
                 assert (tmp_path / "continuous" / name).read_bytes() == (tmp_path / "previewed" / name).read_bytes()
             assert len(list((tmp_path / "previewed/previews").iterdir())) == 4 * len(samples)
             resume_path.write_text(
-                preview_document.replace(str(tmp_path / "previewed"), (tmp_path / "resumed").as_posix())
+                preview_document.replace((tmp_path / "previewed").as_posix(), (tmp_path / "resumed").as_posix())
             )
         assert (
             main_with_local_tokenizers(
@@ -443,7 +443,7 @@ temporal_fine_bands={1 if fps != 24 else 0}
     invalid = tmp_path / "invalid.toml"
     invalid.write_text(
         document.replace(f'variant="{task}"', f'variant="{"ref2va" if task == "t2va" else "t2va"}"').replace(
-            (tmp_path / "continuous").as_posix(), str(tmp_path / "invalid")
+            (tmp_path / "continuous").as_posix(), (tmp_path / "invalid").as_posix()
         )
     )
     assert main_with_local_tokenizers(["train", str(invalid), "--device", device]) == 2
