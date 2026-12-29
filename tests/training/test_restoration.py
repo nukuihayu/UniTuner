@@ -148,6 +148,7 @@ def test_generator_temporaries_are_released_before_discriminator_forward():
     from unituner.training.methods.restoration import RestorationMethod
 
     method = object.__new__(RestorationMethod)
+    method.pixel_head = None
     method._first_step = False
     method.compute_precision = "fp32"
     method.weights = RestorationLossWeights(lrr=3, dv3d=5, l1=0.5, gan=0.5, phase=4)

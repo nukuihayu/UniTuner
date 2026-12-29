@@ -32,7 +32,9 @@ def deterministic_convolutions():
 
 
 @pytest.mark.parametrize("algorithm", ["full", "lora", "loha", "lokr"])
-def test_qwen21_restoration_shared_runner_resume_preview_and_export(tmp_path, algorithm, *, wavelet=False):
+def test_qwen21_restoration_shared_runner_resume_preview_and_export(
+    tmp_path, algorithm, *, wavelet=False, pixelhead=False
+):
     previous = torch.get_num_threads()
     torch.set_num_threads(1)
     try:
@@ -131,6 +133,33 @@ save_every_updates = 1
 '''
         if wavelet:
             text += '[method.wavelet]\nwavelet = "db4"\nlevels = 2\nweight = 0.5\n'
+        if pixelhead:
+            from safetensors.torch import save_file
+
+            from unituner.models.features.convnext import DinoConvNeXt
+            from unituner.models.qwen_image_2_1.pixel_head import QwenImage21PixelHeadV3
+
+            dims = {"d_feat": 32, "width": 32, "c_4px": 16, "c_2px": 8}
+            head = QwenImage21PixelHeadV3(**dims)
+            meta = {key: str(value) for key, value in dims.items()}
+            meta["arch"] = "qwen_image21_pixel_head_v3"
+            save_file(head.state_dict(), root / "head.safetensors", metadata=meta)
+            dino = DinoConvNeXt((4, 8, 12, 16), (1, 1, 1, 1))
+            save_file({k: v.clone() for k, v in dino.state_dict().items()}, root / "dino.safetensors")
+            text = (
+                text[: text.index("[losses]")]
+                + f'''decoder = "pixelhead"
+pixel_head_weights = "{root.as_posix()}/head.safetensors"
+dino_weights = "{root.as_posix()}/dino.safetensors"
+dino_widths = [4,8,12,16]
+dino_depths = [1,1,1,1]
+feature_precision = "fp32"
+[losses]
+l1 = 1.0
+dv3d = 0.1
+'''
+                + text[text.index("[execution]") :]
+            )
         configuration = root / "train.toml"
         configuration.write_text(text)
 
@@ -195,6 +224,8 @@ algorithm = "{algorithm}"
 rank = 2
 alpha = 3.0
 '''
+        if pixelhead:
+            restore = f'pixel_head_weights = "{root.as_posix()}/head.safetensors"\n' + restore
         path = root / "restore.toml"
         path.write_text(restore)
         cpu_rng = torch.get_rng_state().clone()
@@ -240,3 +271,7 @@ alpha = 3.0
         )
     finally:
         torch.set_num_threads(previous)
+
+
+def test_pixelhead_restoration(tmp_path):
+    test_qwen21_restoration_shared_runner_resume_preview_and_export(tmp_path, "lora", pixelhead=True)

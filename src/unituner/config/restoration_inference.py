@@ -27,11 +27,14 @@ class RestorationInferenceConfig(BaseModel):
     attention_backend: Literal["torch", "kitchen-int8"] = "torch"
     sigma: float | None = Field(default=None, gt=0, lt=1)
     adapter: GenerationAdapterConfig | None = None
+    pixel_head_weights: str | None = Field(default=None, min_length=1)
     encoder_weights: str | None = Field(default=None, min_length=1)
     reference_images: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def validate_references(self) -> Self:
+        if self.pixel_head_weights and self.model.family != ModelFamily.QWEN_IMAGE_2_1:
+            raise ValueError("PixelHead requires qwen-image-2-1")
         if self.reference_images and self.model.family != ModelFamily.MINIMAX_H3_IMAGE:
             raise ValueError("Restoration reference_images currently require MiniMax-H3-Image")
         if len(self.reference_images) > 16 or any(not path for path in self.reference_images):

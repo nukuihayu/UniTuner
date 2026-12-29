@@ -136,6 +136,16 @@ def validate_training_policy(config: "TrainingConfig") -> None:
                 "Restoration requires losses and method.restoration settings",
                 "Supply both [method.restoration] and [losses] for restoration.",
             )
+        if restoration.decoder == "pixelhead":
+            if config.model.family != ModelFamily.QWEN_IMAGE_2_1:
+                raise ValueError("PixelHead requires qwen-image-2-1")
+            if (
+                not losses.l1
+                or not losses.dv3d
+                or config.method.wavelet
+                or any(value for name, value in losses.model_dump().items() if name not in {"l1", "dv3d"})
+            ):
+                raise ValueError("PixelHead requires only positive losses.l1 and losses.dv3d")
         wavelet = config.method.wavelet
         threshold = None if wavelet is None else wavelet.ll_level_threshold
         if wavelet is not None and threshold is not None and threshold <= 0:

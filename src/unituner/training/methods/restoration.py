@@ -73,6 +73,13 @@ class RestorationMethod:
         if weights.lrr and not options.encoder_rank:
             raise ValueError("Nonzero LRR requires encoder_rank > 0")
         self.binding, self.weights = binding, weights
+        self.pixel_head: nn.Module | None = None
+        if options.pixel_head_weights is not None:
+            from unituner.models.qwen_image_2_1.restoration import load_restoration_head
+
+            if not isinstance(binding, QwenImage21Binding):
+                raise ValueError("PixelHead requires Qwen Image 2.1")
+            self.pixel_head = load_restoration_head(options.pixel_head_weights, binding.model, device)
         self._first_step = True
         self.compute_precision: FloatingPrecision = (
             "fp32" if config.execution.precision == "auto" else config.execution.precision
@@ -118,13 +125,18 @@ class RestorationMethod:
             if config.execution.restoration_recompute == "inherit"
             else config.execution.restoration_recompute
         )
+        if self.pixel_head is not None:
+            # Only the encoder is used; keep the unused frozen decoder off the GPU.
+            self.vae.get_submodule("decoder").cpu()
         status(f"[train] Restoration VAE/DINO recompute={restoration_recompute}")
         if restoration_recompute == "block":
             checkpoint_vae_blocks(
                 self.vae,
                 session,
                 checkpoint_encoder=self.encoder is not None,
-                compile_decoder=device.type == "cuda" and config.execution.compile in (True, "auto"),
+                compile_decoder=self.pixel_head is None
+                and device.type == "cuda"
+                and config.execution.compile in (True, "auto"),
                 precision=self.compute_precision,
             )
         self.modules: dict[str, nn.Module] = {"restoration": self.state}
@@ -182,6 +194,16 @@ class RestorationMethod:
     def decode(self, latents: Tensor) -> Tensor:
         """Decode native normalized restoration latents with the differentiable frozen VAE."""
         return decode_restoration_latents(self.vae, latents)
+
+    def restore_image(self, latent: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures) -> Tensor:
+        """Share the same single-step readout between training and previews."""
+        if self.pixel_head is None:
+            return self.decode(self.restore(latent, captions))
+        from unituner.models.qwen_image_2_1.restoration import restore_pixels
+
+        if not isinstance(self.binding, QwenImage21Binding) or not isinstance(captions, Caption):
+            raise ValueError("PixelHead requires Qwen Image 2.1 captions")
+        return restore_pixels(self.binding.model, self.pixel_head, latent, captions, sigma=self.sigma)
 
     def restore(self, low_latents: Tensor, captions: Caption | Krea2TextFeatures | FluxTextFeatures) -> Tensor:
         """Dispatch native restoration with model-specific caption geometry and host lengths."""
@@ -323,6 +345,16 @@ class RestorationMethod:
         retain training updates.
         """
         with compute_context(low.device, self.compute_precision):
+            if self.pixel_head is not None:
+                if self.perceptual is None:
+                    raise ValueError("PixelHead requires DINO supervision")
+                latent = self.encode(low, posterior=self.posterior)
+                rgb = self.restore_image(latent, captions)
+                l1 = torch.nn.functional.l1_loss(rgb, high.detach().float())
+                dino = self.perceptual(rgb, high)
+                total = self.weights.l1 * l1 + self.weights.dv3d * dino
+                yield StepResult(total, low.shape[0], "generator", {"l1": l1.detach(), "dv3d": dino.detach()})
+                return
             clean = None
             if self.weights.lrr and self.encoder is not None:
                 self._trace("encoding HQ target for LRR", low.device)

@@ -2,7 +2,7 @@
 
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from unituner.config.cache import CacheOptions
 from unituner.config.datasets import DataConfig
@@ -38,6 +38,19 @@ class TrainingConfig(BaseModel):
     output: OutputConfig = Field(default_factory=OutputConfig)
     preview: PreviewConfig | None = None
     wan_experts: WanExpertTrainingConfig | None = None
+
+    @field_validator("losses")
+    @classmethod
+    def pixel_objectives(
+        cls, weights: RestorationLossWeights | None, info: ValidationInfo
+    ) -> RestorationLossWeights | None:
+        method = info.data.get("method")
+        if weights is None or not method or not method.restoration or method.restoration.decoder != "pixelhead":
+            return weights
+        for key in ("gan", "lrr"):
+            if key in weights.model_fields_set and getattr(weights, key):
+                raise ValueError(f"PixelHead does not support losses.{key}")
+        return weights.model_copy(update={"gan": 0.0, "lrr": 0.0})
 
     @property
     def uses_musubi_flux_sampling(self) -> bool:

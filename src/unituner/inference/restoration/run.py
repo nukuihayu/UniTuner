@@ -105,7 +105,19 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
             torch.autocast(selected.type, enabled=spec.inference_precision == "bf16", dtype=torch.bfloat16),
             image_adapter(model, config.adapter),
         ):
-            if isinstance(model, FluxTransformer):
+            if config.pixel_head_weights is not None:
+                from unituner.models.qwen_image_2_1.restoration import load_restoration_head, restore_pixels
+
+                if not isinstance(model, QwenImage21Transformer) or not isinstance(caption, Caption):
+                    raise ValueError("PixelHead requires Qwen Image 2.1 captions")
+                head = load_restoration_head(config.pixel_head_weights, model, selected)
+                condition = Caption(
+                    caption.features.to(selected, low_latents.dtype),
+                    None if caption.mask is None else caption.mask.to(selected),
+                    caption.lengths,
+                )
+                restored = restore_pixels(model, head, low_latents.to(selected), condition, sigma=sigma).cpu()
+            elif isinstance(model, FluxTransformer):
                 if not isinstance(caption, FluxTextFeatures):
                     raise ValueError("FLUX requires pooled CLIP and T5 features")
                 restored = restore_flux(
@@ -145,12 +157,15 @@ def run(config: RestorationInferenceConfig, *, device: str) -> int:
                     else restore_latents(model, low_latents.to(selected), condition, sigma=sigma)
                 ).cpu()
         del model
-        try:
-            vae.to(selected)
-            with torch.autocast(selected.type, enabled=False):
-                result = decode_restoration_latents(vae, restored.to(selected))[0, :, :height, :width].float().cpu()
-        finally:
-            vae.cpu()
+        if config.pixel_head_weights is not None:
+            result = restored[0, :, :height, :width]
+        else:
+            try:
+                vae.to(selected)
+                with torch.autocast(selected.type, enabled=False):
+                    result = decode_restoration_latents(vae, restored.to(selected))[0, :, :height, :width].float().cpu()
+            finally:
+                vae.cpu()
         save_image(result, Path(config.output))
         publish_result(
             {"restored": True, "width": width, "height": height},

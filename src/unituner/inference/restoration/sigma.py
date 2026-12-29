@@ -3,7 +3,7 @@
 import math
 from pathlib import Path
 
-from unituner.artifacts.tensors import TensorReader, resolve_shards
+from unituner.artifacts.tensors import TensorReader, resolve_shards, weight_artifact_sha256
 from unituner.config.restoration_inference import RestorationInferenceConfig
 
 
@@ -14,10 +14,20 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
     if config.encoder_weights is not None:
         paths.append(config.encoder_weights)
     recorded = []
+    head_digest = None
     for path in paths:
         for shard in resolve_shards(Path(path)):
             with TensorReader(shard) as reader:
-                value = reader.metadata().get("unituner.restoration.sigma")
+                metadata = reader.metadata()
+                value = metadata.get("unituner.restoration.sigma")
+                expected = metadata.get("unituner.restoration.pixel_head_sha256")
+            if expected is not None:
+                if not config.pixel_head_weights:
+                    raise ValueError("This restoration artifact requires pixel_head_weights")
+                if head_digest is None:
+                    head_digest = weight_artifact_sha256(Path(config.pixel_head_weights))
+                if head_digest != expected:
+                    raise ValueError("PixelHead weights differ from the trained artifact")
             if value is not None:
                 try:
                     sigma = float(value)

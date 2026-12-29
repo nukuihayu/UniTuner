@@ -191,6 +191,7 @@ def train(
         )
     )
     status("[train] Hashing model artifacts for checkpoint identity (large files may take a while)")
+    pixel_digest = None
     artifact_digest = weight_artifact_sha256(Path(config.model.weights), release_cache=restoration)
     if restoration:
         paths: dict[str, JsonValue] = {"transformer": artifact_digest}
@@ -199,9 +200,11 @@ def train(
         for name, path in (
             ("vae", config.model.vae),
             ("dino", config.method.restoration.dino_weights),
+            ("pixel_head", config.method.restoration.pixel_head_weights),
         ):
             if path is not None:
                 paths[name] = weight_artifact_sha256(Path(path), release_cache=True)
+        pixel_digest = paths.get("pixel_head")
         artifact_digest = canonical_sha256(paths)
     representation_targets = None if config.method.repa is None else RepaTargets(config.method.repa)
     if representation_targets is not None:
@@ -555,6 +558,8 @@ def train(
                     "unituner.restoration.posterior": method.posterior,
                 }
             )
+            if isinstance(pixel_digest, str):
+                method_metadata["unituner.restoration.pixel_head_sha256"] = pixel_digest
             method_metadata.update(publication_metadata(config, identity, update))
             if method is not None and method.encoder is not None:
                 save_tensors(
