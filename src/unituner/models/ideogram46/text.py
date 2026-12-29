@@ -46,13 +46,13 @@ class Ideogram46TextEncoder:
 def load_ideogram46_text(
     directory: Path, *, device: torch.device, text_config: TextEncodingConfig
 ) -> Ideogram46TextEncoder:
-    from transformers import AutoConfig, AutoTokenizer
+    from transformers import AutoConfig
     from transformers.models.qwen3_vl.configuration_qwen3_vl import Qwen3VLTextConfig
 
     from unituner.models.components.qwen3_vl import load_language_tower
     from unituner.models.components.text_artifacts import text_config_path
     from unituner.models.components.text_loading import text_dtype
-    from unituner.models.text_assets import tokenizer_directory
+    from unituner.models.text_frontends import load_frontend
 
     source = AutoConfig.from_pretrained(
         str(text_config_path(directory, "ideogram4-6")), local_files_only=True, trust_remote_code=False
@@ -60,8 +60,6 @@ def load_ideogram46_text(
     config = getattr(source, "text_config", source)
     if not isinstance(config, Qwen3VLTextConfig) or config.num_hidden_layers != 36:
         raise ValueError("Ideogram 4.6 requires 36 Qwen3-VL decoder layers")
-    tokenizer = AutoTokenizer.from_pretrained(
-        str(tokenizer_directory(text_config, "ideogram4-6", directory)), local_files_only=True, trust_remote_code=False
-    )
+    tokenizer = load_frontend(text_config, "ideogram4-6", directory)
     model = load_language_tower(directory, config, text_config, device, text_dtype(text_config, torch.bfloat16))
     return Ideogram46TextEncoder(model, tokenizer)
