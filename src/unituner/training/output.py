@@ -1,5 +1,6 @@
 """Resolve one execution identity for artifacts, diagnostic logs and TensorBoard."""
 
+import hashlib
 import os
 import re
 import shutil
@@ -9,6 +10,17 @@ from typing import Literal
 
 from unituner.artifacts.atomic import atomic_output
 from unituner.config.training import TrainingConfig
+from unituner.platform_events import platform_log_root
+
+
+def _platform_tensorboard(directory: Path) -> str | None:
+    """Use the notebook image's local event mount, not the shared weights tree."""
+    logs = platform_log_root()
+    if logs is None:
+        return None
+    # Different jobs often use the same adapter name. Keep the namespace stable on resume.
+    identity = hashlib.blake2s(os.fsencode(directory.resolve()), digest_size=8).hexdigest()
+    return str(logs / f"{_safe_run_name(directory.name)[:48]}-{identity}")
 
 
 def _safe_run_name(name: str) -> str:
@@ -108,6 +120,10 @@ def prepare_training_output(config: TrainingConfig, *, resume: Path | None = Non
     else:
         directory = create_run_directory(Path("runs"), config.output.name)
         run_name = directory.name
+    if config.output.tensorboard is None and "tensorboard" not in config.output.model_fields_set:
+        events_root = _platform_tensorboard(directory)
+        if events_root is not None:
+            config = config.model_copy(update={"output": config.output.model_copy(update={"tensorboard": events_root})})
     if fixed and resume is None:
         # Match literal filenames, never interpret the user-supplied name as a glob.
         known_latest = {f"{config.output.name}.safetensors", f"{config.output.name}.encoder.safetensors"}

@@ -9,6 +9,7 @@ from typing import Literal
 from tqdm.auto import tqdm
 
 from unituner.logging import clear_context, log_status, set_context
+from unituner.platform_events import CacheEvents
 from unituner.terminal import color_enabled, paint
 
 
@@ -84,7 +85,9 @@ class Progress:
 
 def progress[T](items: Iterable[T], label: str) -> Iterator[T]:
     """Count completed iterations; interrupted encodes never claim completion."""
-    owner = Progress(label, len(items) if isinstance(items, Sized) else None)
+    total = len(items) if isinstance(items, Sized) else None
+    owner = Progress(label, total)
+    events = CacheEvents(label, total)
     completed = 0
     try:
         for item in items:
@@ -99,7 +102,9 @@ def progress[T](items: Iterable[T], label: str) -> Iterator[T]:
             set_context(item=source)
             yield item
             completed += 1
+            events.report(completed)
             owner.report(completed, detail=str(getattr(item, "name", "")))
         clear_context("item")
     finally:
         owner.close()
+        events.close()
