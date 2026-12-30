@@ -47,16 +47,27 @@ def restore_latents(model: QwenImage21Transformer, low_latents: Tensor, caption:
     )
 
 
-def load_restoration_head(path: str, model: QwenImage21Transformer, device: torch.device) -> nn.Module:
-    """Freeze the readout, not the gradient from RGB to the transformer and LQ encoder."""
-    from unituner.models.qwen_image_2_1.pixel_head import QwenImage21PixelHead, load_qwen21_pixel_head
+def load_restoration_head(
+    path: str, model: QwenImage21Transformer, device: torch.device, *, trainable: bool = False
+) -> nn.Module:
+    """Load the RGB readout independently of the DiT's full/adapter trainability policy."""
+    from unituner.models.qwen_image_2_1.pixel_head import (
+        QwenImage21PixelHead,
+        QwenImage21PixelHeadX2,
+        load_qwen21_pixel_head,
+    )
 
     with torch.random.fork_rng(devices=[]):
         head = load_qwen21_pixel_head(path, device=device)
     base = head if isinstance(head, QwenImage21PixelHead) else head.base
     if (base.d_feat, base.d_lat, base.out_channels) != (model.config.hidden_size, model.config.in_channels, 4):
         raise ValueError("PixelHead requires matching Qwen2.1 hidden/latent dimensions and RGBA output")
-    return head.requires_grad_(False).eval()
+    head.train(trainable).requires_grad_(trainable)
+    if trainable and isinstance(head, QwenImage21PixelHeadX2):
+        # Same-resolution restoration executes only the 1x trunk of an X2 checkpoint.
+        head.requires_grad_(False)
+        base.requires_grad_(True)
+    return head
 
 
 def restore_pixels(

@@ -16,7 +16,8 @@ prompt = ""
 # 修复 encoder adapter 或 REPA 特征编码器路径，按所在表的任务选择。
 # Restoration encoder adapter or REPA feature-encoder path, according to the containing table.
 # Direct Feature-to-Pixel: norm_out features + LQ latent, no velocity projection.
-pixel_head_weights = "artifacts/qwen_image_2.1_pixel_head_v03_bf16.safetensors"
+# Use the trained head from the same update as the DiT and encoder, not the initialization file.
+pixel_head_weights = "runs/qwen21-pixelhead/weights/model.pixel_head.safetensors"
 encoder_weights = "runs/qwen21-pixelhead/weights/model.encoder.safetensors"
 
 # torch 使用原生注意力；kitchen-int8 需要相应运行环境，仅用于支持的推理。

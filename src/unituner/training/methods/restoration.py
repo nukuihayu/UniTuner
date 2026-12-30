@@ -79,7 +79,7 @@ class RestorationMethod:
 
             if not isinstance(binding, QwenImage21Binding):
                 raise ValueError("PixelHead requires Qwen Image 2.1")
-            self.pixel_head = load_restoration_head(options.pixel_head_weights, binding.model, device)
+            self.pixel_head = load_restoration_head(options.pixel_head_weights, binding.model, device, trainable=True)
         self._first_step = True
         self.compute_precision: FloatingPrecision = (
             "fp32" if config.execution.precision == "auto" else config.execution.precision
@@ -140,6 +140,8 @@ class RestorationMethod:
                 precision=self.compute_precision,
             )
         self.modules: dict[str, nn.Module] = {"restoration": self.state}
+        if self.pixel_head is not None:
+            self.modules["pixel_head"] = self.pixel_head
         if self.encoder is not None:
             self.modules["encoder"] = self.encoder
         self.perceptual: DinoPerceptualLoss | None = None

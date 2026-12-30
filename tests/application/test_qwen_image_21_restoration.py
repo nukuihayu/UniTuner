@@ -185,6 +185,7 @@ dv3d = 0.1
             "resume/model.state-00000003.safetensors",
             "weights/model.safetensors",
             "weights/model.encoder.safetensors",
+            *(("weights/model.pixel_head.safetensors",) if pixelhead else ()),
         ):
             assert (root / "resume" / name).read_bytes() == files[name]
         preview = (
@@ -201,6 +202,7 @@ num_images = 1
             "resume/model.state-00000003.safetensors",
             "weights/model.safetensors",
             "weights/model.encoder.safetensors",
+            *(("weights/model.pixel_head.safetensors",) if pixelhead else ()),
         ):
             assert (root / "preview" / name).read_bytes() == files[name]
         # Reload the public full/adapter and encoder artifacts into staged inference.
@@ -225,7 +227,17 @@ rank = 2
 alpha = 3.0
 '''
         if pixelhead:
-            restore = f'pixel_head_weights = "{root.as_posix()}/head.safetensors"\n' + restore
+            from safetensors.torch import load_file
+
+            head_file = root / "run/weights/model.pixel_head.safetensors"
+            initial = load_file(root / "head.safetensors")
+            trained = load_file(head_file)
+            for key in ("base.feat_proj.weight", "base.lat_proj.weight", "wavelet_out.weight"):
+                assert not torch.equal(initial[key], trained[key])
+            assert (
+                files["weights/model.pixel_head.safetensors"] == files["weights/model-00000003.pixel_head.safetensors"]
+            )
+            restore = f'pixel_head_weights = "{head_file.as_posix()}"\n' + restore
         path = root / "restore.toml"
         path.write_text(restore)
         cpu_rng = torch.get_rng_state().clone()
@@ -257,6 +269,9 @@ alpha = 3.0
             sigma = reader.metadata()["unituner.restoration.sigma"]
         if pixelhead:
             assert float(sigma) == 0.001
+            for wrong_head in (root / "head.safetensors", root / "run/weights/model-00000001.pixel_head.safetensors"):
+                path.write_text(restore.replace(head_file.as_posix(), wrong_head.as_posix()))
+                assert command(["restore", str(path)]) == 2
         path.write_text(
             restore.replace('prompt = "restore colors"', f'prompt = "restore colors"\nsigma = {float(sigma) / 2}')
         )

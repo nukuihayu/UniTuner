@@ -207,7 +207,7 @@ def train(
         pixel_digest = paths.get("pixel_head")
         if pixel_digest is not None:
             # Direct features and LQ spatial input are not the previous velocity/x0 objective.
-            paths["pixel_readout"] = "direct-feature-to-pixel"
+            paths["pixel_readout"] = "joint-direct-feature-to-pixel"
         artifact_digest = canonical_sha256(paths)
     representation_targets = None if config.method.repa is None else RepaTargets(config.method.repa)
     if representation_targets is not None:
@@ -293,6 +293,12 @@ def train(
         generator_groups = installation.plan.groups
         if method is not None and method.encoder is not None:
             generator_groups += (ParameterGroup("encoder", tuple(method.encoder.parameters())),)
+        if method is not None and method.pixel_head is not None:
+            assert config.method.restoration is not None
+            head_parameters = tuple(p for p in method.pixel_head.parameters() if p.requires_grad)
+            generator_groups += (
+                ParameterGroup("pixel_head", head_parameters, config.method.restoration.pixel_head_lr_scale),
+            )
         if alignment is not None and alignment.projection is not None:
             generator_groups += (ParameterGroup("repa", tuple(alignment.projection.parameters())),)
         status(
@@ -553,7 +559,7 @@ def train(
                     del result
 
         def write_weights(update: int) -> Path:
-            """Export inference weights and the separate restoration encoder."""
+            """Export matching DiT, encoder and trainable PixelHead artifacts for one update."""
             artifact = weights_path(config, update=update)
             method_metadata = (
                 {}
@@ -563,10 +569,23 @@ def train(
                     "unituner.restoration.posterior": method.posterior,
                 }
             )
-            if isinstance(pixel_digest, str):
-                method_metadata["unituner.restoration.pixel_head_sha256"] = pixel_digest
-                method_metadata["unituner.restoration.pixel_readout"] = "direct-feature-to-pixel"
             method_metadata.update(publication_metadata(config, identity, update))
+            if method is not None and method.pixel_head is not None:
+                method_metadata["unituner.restoration.pixel_readout"] = "direct-feature-to-pixel"
+                head_path = weights_path(config, update=update, pixel_head=True)
+                # Preserve the upstream loader's architecture fields, not stale training metadata.
+                head_meta = {
+                    k: v
+                    for k, v in sorted(method.pixel_head.meta.items())
+                    if not k.startswith("unituner.") and k not in {"eval_psnr_db", "eval_lpips_vgg"}
+                }
+                save_tensors(
+                    method.pixel_head.state_dict(),
+                    head_path,
+                    dtype=save_dtype,
+                    metadata={**head_meta, **method_metadata, "latent_input": "lq_norm"},
+                )
+                method_metadata["unituner.restoration.pixel_head_sha256"] = weight_artifact_sha256(head_path)
             if method is not None and method.encoder is not None:
                 save_tensors(
                     method.encoder.state_dict(),

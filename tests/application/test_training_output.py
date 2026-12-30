@@ -22,9 +22,7 @@ EXAMPLE = Path(__file__).resolve().parents[2] / "docs/examples/flow.toml"
 
 def test_omitted_directory_shares_execution_name_with_logs_and_tensorboard(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        "unituner.training.output.datetime", SimpleNamespace(now=lambda: datetime(2026, 10, 22, 10, 0))
-    )
+    monkeypatch.setattr("unituner.training.output.datetime", SimpleNamespace(now=lambda: datetime(2026, 10, 22, 10, 0)))
     config = load_training_config(EXAMPLE).model_copy(
         update={"output": OutputConfig(name="oil-skin-lora", tensorboard=str(tmp_path / "events"))}
     )
@@ -189,3 +187,21 @@ def test_retention_defaults_and_validation():
     for key in ("max_resume_checkpoints", "max_weight_checkpoints"):
         with pytest.raises(ValidationError):
             OutputConfig.model_validate({key: -1})
+
+
+def test_pixel_head_snapshots_follow_dit_retention(tmp_path):
+    example = Path(__file__).resolve().parents[2] / "docs/examples/qwen-image-2-1-pixelhead-restoration.toml"
+    config = load_training_config(example).model_copy(
+        update={"output": OutputConfig(directory=str(tmp_path), name="joint", max_weight_checkpoints=1)}
+    )
+    for step in (1, 2):
+        for pixel_head in (False, True):
+            path = weights_path(config, update=step, pixel_head=pixel_head)
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(str(step))
+        publish_latest_weights(config, step)
+    prune_checkpoints(config)
+    for pixel_head in (False, True):
+        assert weights_path(config, pixel_head=pixel_head).read_text() == "2"
+        assert weights_path(config, update=2, pixel_head=pixel_head).read_text() == "2"
+        assert not weights_path(config, update=1, pixel_head=pixel_head).exists()

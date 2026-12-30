@@ -30,11 +30,16 @@ def create_run_directory(root: Path, name: str) -> Path:
 
 
 def weights_path(
-    config: TrainingConfig, *, update: int | None = None, encoder: bool = False, expert: Literal["low", "high"] = "low"
+    config: TrainingConfig,
+    *,
+    update: int | None = None,
+    encoder: bool = False,
+    pixel_head: bool = False,
+    expert: Literal["low", "high"] = "low",
 ) -> Path:
     """Locate consumer weights independently of exact training continuation files."""
     suffix = "" if update is None else f"-{update:08d}"
-    component = ".encoder" if encoder else ".high_noise" if expert == "high" else ""
+    component = ".pixel_head" if pixel_head else ".encoder" if encoder else ".high_noise" if expert == "high" else ""
     return Path(config.output.directory) / "weights" / f"{config.output.name}{suffix}{component}.safetensors"
 
 
@@ -45,14 +50,16 @@ def resume_path(config: TrainingConfig, update: int) -> Path:
 
 def publish_latest_weights(config: TrainingConfig, update: int) -> None:
     """Update latest inference files at each save boundary without rewriting tensor data."""
-    components: tuple[tuple[bool, Literal["low", "high"]], ...] = ((False, "low"), (True, "low"), (False, "high"))
-    for encoder, expert in components:
-        if expert == "high" and config.wan_experts is None:
-            continue
-        source = weights_path(config, update=update, encoder=encoder, expert=expert)
-        if encoder and not source.is_file():
-            continue
-        with atomic_output(weights_path(config, encoder=encoder, expert=expert)) as temporary:
+    pairs = [(weights_path(config, update=update), weights_path(config))]
+    if config.method.restoration is not None and config.method.restoration.decoder == "pixelhead":
+        pairs.append((weights_path(config, update=update, pixel_head=True), weights_path(config, pixel_head=True)))
+    encoder = weights_path(config, update=update, encoder=True)
+    if encoder.is_file():
+        pairs.append((encoder, weights_path(config, encoder=True)))
+    if config.wan_experts is not None:
+        pairs.append((weights_path(config, update=update, expert="high"), weights_path(config, expert="high")))
+    for source, destination in pairs:
+        with atomic_output(destination) as temporary:
             temporary.unlink()
             try:
                 os.link(source, temporary)
@@ -61,7 +68,7 @@ def publish_latest_weights(config: TrainingConfig, update: int) -> None:
         from unituner.training.audit import current_audit
 
         if audit := current_audit():
-            audit.record_latest(weights_path(config, encoder=encoder, expert=expert), source)
+            audit.record_latest(destination, source)
 
 
 def prune_checkpoints(config: TrainingConfig) -> None:
@@ -84,6 +91,8 @@ def prune_checkpoints(config: TrainingConfig) -> None:
             path.unlink()
             if section == "weights":
                 path.with_suffix(".encoder.safetensors").unlink(missing_ok=True)
+                if config.method.restoration is not None and config.method.restoration.decoder == "pixelhead":
+                    path.with_suffix(".pixel_head.safetensors").unlink(missing_ok=True)
                 path.with_suffix(".high_noise.safetensors").unlink(missing_ok=True)
 
 
@@ -103,6 +112,9 @@ def prepare_training_output(config: TrainingConfig, *, resume: Path | None = Non
         # Match literal filenames, never interpret the user-supplied name as a glob.
         known_latest = {f"{config.output.name}.safetensors", f"{config.output.name}.encoder.safetensors"}
         weight_suffix = r"\d{8,}(?:\.encoder)?\.safetensors"
+        if config.method.restoration is not None and config.method.restoration.decoder == "pixelhead":
+            known_latest.add(f"{config.output.name}.pixel_head.safetensors")
+            weight_suffix = r"\d{8,}(?:\.encoder|\.pixel_head)?\.safetensors"
         if config.wan_experts is not None:
             known_latest.add(f"{config.output.name}.high_noise.safetensors")
             weight_suffix = r"\d{8,}(?:\.encoder|\.high_noise)?\.safetensors"
@@ -111,6 +123,12 @@ def prepare_training_output(config: TrainingConfig, *, resume: Path | None = Non
             child = directory / section
             if child.is_dir() and not child.is_symlink():
                 candidates.extend(child.iterdir())
+        initial_head = config.method.restoration.pixel_head_weights if config.method.restoration else None
+        if initial_head and (
+            Path(initial_head).resolve().parent == (directory / "weights").resolve()
+            or Path(initial_head).resolve() == (directory / f"{config.output.name}.pixel_head.safetensors").resolve()
+        ):
+            raise ValueError("Keep initial pixel_head_weights outside the training output weights directory")
         for path in candidates:
             name = path.name
             if path.is_file() and (

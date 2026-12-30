@@ -50,6 +50,8 @@ class PreviewImages:
         additional = [branches]
         if method is not None:
             additional.append(method.vae)
+            if method.pixel_head is not None:
+                additional.append(method.pixel_head)
             if method.encoder is not None:
                 additional.append(method.encoder)
         with preview_context(

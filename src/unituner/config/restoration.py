@@ -41,6 +41,7 @@ class RestorationConfig(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     decoder: Literal["vae", "pixelhead"] = "vae"
     pixel_head_weights: str | None = Field(default=None, min_length=1)
+    pixel_head_lr_scale: float = Field(default=0.1, gt=0, allow_inf_nan=False)
     midtimestep: int = Field(
         default_factory=lambda data: 1 if data.get("decoder") == "pixelhead" else 244, ge=1, le=998, strict=True
     )
@@ -72,6 +73,8 @@ class RestorationConfig(BaseModel):
         """Reject contradictory restoration calibration settings."""
         if (self.decoder == "pixelhead") != (self.pixel_head_weights is not None):
             raise ValueError("decoder='pixelhead' and pixel_head_weights must be supplied together")
+        if self.decoder != "pixelhead" and self.pixel_head_lr_scale != 0.1:
+            raise ValueError("pixel_head_lr_scale requires decoder='pixelhead'")
         if self.calibrate and self.sigma is not None:
             raise ConfigRuleError(
                 "sigma",
