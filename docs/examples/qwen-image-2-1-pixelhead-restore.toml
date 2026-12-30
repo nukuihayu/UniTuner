@@ -15,6 +15,7 @@ output = "output/qwen21-pixelhead-restored.png"
 prompt = ""
 # 修复 encoder adapter 或 REPA 特征编码器路径，按所在表的任务选择。
 # Restoration encoder adapter or REPA feature-encoder path, according to the containing table.
+# Direct Feature-to-Pixel: norm_out features + LQ latent, no velocity projection.
 pixel_head_weights = "artifacts/qwen_image_2.1_pixel_head_v03_bf16.safetensors"
 encoder_weights = "runs/qwen21-pixelhead/weights/model.encoder.safetensors"
 

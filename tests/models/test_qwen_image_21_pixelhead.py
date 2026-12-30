@@ -50,10 +50,20 @@ def test_frozen_pixelhead_backpropagates_to_dit_and_encoder(tmp_path, suffix):
     save_file(head.state_dict(), path, metadata=meta)
     frozen = load_restoration_head(str(path), model, torch.device("cpu"))
     low = torch.randn(1, 64, 1, 2, 3, requires_grad=True)
-    rgb = restore_pixels(model, frozen, low, Caption(torch.randn(1, 3, 16)), sigma=0.244)
+
+    def forbid_velocity(module, args):
+        pytest.fail("Direct PixelHead must not execute proj_out")
+
+    def check_spatial(module, args):
+        assert args[1].data_ptr() == low.data_ptr()
+        torch.testing.assert_close(args[1], low.squeeze(2))
+
+    with model.proj_out.register_forward_pre_hook(forbid_velocity), frozen.register_forward_pre_hook(check_spatial):
+        rgb = restore_pixels(model, frozen, low, Caption(torch.randn(1, 3, 16)), sigma=0.001)
     assert rgb.shape == (1, 3, 32, 48)
     rgb.abs().mean().backward()
-    for grad in (low.grad, model.proj_out.weight.grad, model.img_in.weight.grad):
+    assert model.proj_out.weight.grad is None
+    for grad in (low.grad, model.img_in.weight.grad):
         assert grad is not None and torch.isfinite(grad).all() and grad.abs().sum() > 0
     assert all(not p.requires_grad and p.grad is None for p in frozen.parameters())
     assert not model.proj_out._forward_pre_hooks

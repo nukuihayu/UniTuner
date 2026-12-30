@@ -34,6 +34,7 @@ kind = "restoration"
 [method.restoration]
 # Frozen RGB readout: https://huggingface.co/pocis/Qwen-Image-2.1-PixelHead
 decoder = "pixelhead"
+# Direct Feature-to-Pixel: norm_out features + LQ latent, no velocity projection.
 pixel_head_weights = "artifacts/qwen_image_2.1_pixel_head_v03_bf16.safetensors"
 # PixelHead defaults to midtimestep = 1 (sigma = 0.001).
 encoder_rank = 4

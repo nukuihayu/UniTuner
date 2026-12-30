@@ -205,6 +205,9 @@ def train(
             if path is not None:
                 paths[name] = weight_artifact_sha256(Path(path), release_cache=True)
         pixel_digest = paths.get("pixel_head")
+        if pixel_digest is not None:
+            # Direct features and LQ spatial input are not the previous velocity/x0 objective.
+            paths["pixel_readout"] = "direct-feature-to-pixel"
         artifact_digest = canonical_sha256(paths)
     representation_targets = None if config.method.repa is None else RepaTargets(config.method.repa)
     if representation_targets is not None:
@@ -264,6 +267,8 @@ def train(
                 targets = binding.adapter_targets()
             targets = training_targets(config.model.family, config.train.adapter_scope, targets)
         exclusions = config.train.exclude_layers
+        if pixel_digest is not None and config.train.adapter is None:
+            exclusions = (*exclusions, "proj_out")
         if config.model.family == "ideogram4-6" and config.train.adapter is None:
             # Keep the conditioning projection fixed, matching SimpleTuner full tuning.
             exclusions = (*exclusions, "llm_cond_norm", "llm_cond_proj")
@@ -560,6 +565,7 @@ def train(
             )
             if isinstance(pixel_digest, str):
                 method_metadata["unituner.restoration.pixel_head_sha256"] = pixel_digest
+                method_metadata["unituner.restoration.pixel_readout"] = "direct-feature-to-pixel"
             method_metadata.update(publication_metadata(config, identity, update))
             if method is not None and method.encoder is not None:
                 save_tensors(

@@ -114,7 +114,7 @@ kind = "restoration"
 [method.restoration]
 encoder_rank = 2
 """
-        if algorithm == "full":
+        if algorithm == "full" and not pixelhead:
             text += 'posterior = "mean"\ncalibrate = true\ncalibration_pairs = 2\n'
         text += f'''[losses]
 l1 = 0.5
@@ -275,5 +275,6 @@ alpha = 3.0
         torch.set_num_threads(previous)
 
 
-def test_pixelhead_restoration(tmp_path):
-    test_qwen21_restoration_shared_runner_resume_preview_and_export(tmp_path, "lora", pixelhead=True)
+@pytest.mark.parametrize("algorithm", ["lora", "full"])
+def test_pixelhead_restoration(tmp_path, algorithm):
+    test_qwen21_restoration_shared_runner_resume_preview_and_export(tmp_path, algorithm, pixelhead=True)

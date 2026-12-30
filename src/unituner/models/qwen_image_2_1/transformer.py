@@ -147,8 +147,9 @@ class QwenImage21Transformer(nn.Module):
         text_lengths: tuple[int, ...] | None = None,
         references: tuple[Tensor, ...] = (),
         image_slots: tuple[tuple[int, ...], ...] | None = None,
+        features_only: bool = False,
     ) -> Tensor:
-        """Return target-only BNC velocities at normalized flow times in [0,1].
+        """Return target velocities, or normalized BNC features before the velocity projection.
 
         Conditioning text/reference tokens use a separate shared zero-time row.
         Target tokens use one supplied B timestep per sample. Grids, lengths and
@@ -213,6 +214,7 @@ class QwenImage21Transformer(nn.Module):
                     ),
                 )
         targets = target_tokens(values, target_offsets, target.shape[1])
-        return self.proj_out(self.norm_out(targets, time_features[:-1]))
+        features = self.norm_out(targets, time_features[:-1])
+        return features if features_only else self.proj_out(features)
 
     forward = predict
