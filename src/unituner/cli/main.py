@@ -104,7 +104,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
         "--midtimestep",
         type=int,
         metavar="T",
-        help="Restoration middle timestep (1..998; default 244); overrides method.restoration.midtimestep in TOML",
+        help="Restoration middle timestep (1..998; default 1 for PixelHead, otherwise 244); overrides method.restoration.midtimestep in TOML",
     )
     middle = subparsers.add_parser("mid-timestep", help="Estimate restoration time with only the frozen native vae")
     add_config_arguments(middle, CalibrationConfig)

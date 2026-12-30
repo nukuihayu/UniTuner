@@ -255,6 +255,8 @@ alpha = 3.0
             assert image.size == (19, 13) and image.mode == "RGB"
         with TensorReader(root / "run/weights/model.safetensors") as reader:
             sigma = reader.metadata()["unituner.restoration.sigma"]
+        if pixelhead:
+            assert float(sigma) == 0.001
         path.write_text(
             restore.replace('prompt = "restore colors"', f'prompt = "restore colors"\nsigma = {float(sigma) / 2}')
         )

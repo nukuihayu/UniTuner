@@ -35,7 +35,7 @@ kind = "restoration"
 # Frozen RGB readout: https://huggingface.co/pocis/Qwen-Image-2.1-PixelHead
 decoder = "pixelhead"
 pixel_head_weights = "artifacts/qwen_image_2.1_pixel_head_v03_bf16.safetensors"
-midtimestep = 244
+# PixelHead defaults to midtimestep = 1 (sigma = 0.001).
 encoder_rank = 4
 posterior = "sample"
 dino_weights = "artifacts/dinov3-convnext.safetensors"

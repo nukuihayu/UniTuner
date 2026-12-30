@@ -65,6 +65,9 @@ def test_pixelhead_examples_and_loss_policy():
     cfg = load_training_config(path)
     inference = load_restoration_inference_config(examples / "qwen-image-2-1-pixelhead-restore.toml")
     assert cfg.method.restoration.pixel_head_weights == inference.pixel_head_weights
+    assert cfg.method.restoration.midtimestep == 1
+    override = load_training_config(path, overrides={"method": {"restoration": {"midtimestep": 244}}})
+    assert override.method.restoration.midtimestep == 244
     assert cfg.losses.lrr == cfg.losses.gan == 0
     assert cfg.losses.dv3d > 0 and cfg.losses.l1 > 0
     for key in ("lrr", "gan", "mse"):

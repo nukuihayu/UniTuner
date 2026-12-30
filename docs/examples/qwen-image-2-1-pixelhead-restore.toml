@@ -23,7 +23,7 @@ encoder_weights = "runs/qwen21-pixelhead/weights/model.encoder.safetensors"
 attention_backend = "torch"
 # 修复噪声水平，严格在 (0,1)；显式设置时不同时开启 calibrate。
 # Restoration noise level strictly within (0,1); do not enable calibrate simultaneously.
-# sigma = 0.244
+# sigma = 0.001
 
 [model]
 family = "qwen-image-2-1"

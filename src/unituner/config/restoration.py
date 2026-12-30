@@ -34,14 +34,16 @@ class RestorationConfig(BaseModel):
     Omitted posterior retains Trainer's Z-Image/FLUX sampled policy and native
     Qwen/Krea2 sampling. Calibration uses the same policy with isolated seeded
     RNG; previews and inference use means.
-    Midtimestep defaults to 244 as a starting choice, not a universally optimal
+    Midtimestep defaults to 1 for PixelHead and 244 otherwise, not a universally optimal
     sigma. Explicit sigma or SNR calibration select an alternative time policy.
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     decoder: Literal["vae", "pixelhead"] = "vae"
     pixel_head_weights: str | None = Field(default=None, min_length=1)
-    midtimestep: int = Field(default=244, ge=1, le=998, strict=True)
+    midtimestep: int = Field(
+        default_factory=lambda data: 1 if data.get("decoder") == "pixelhead" else 244, ge=1, le=998, strict=True
+    )
     sigma: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
     calibrate: bool = False
     calibration_pairs: int = Field(default=32, gt=0)

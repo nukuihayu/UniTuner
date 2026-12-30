@@ -42,4 +42,6 @@ def restoration_sigma(config: RestorationInferenceConfig) -> float:
         if recorded and config.sigma != recorded[0]:
             raise ValueError("Explicit restoration sigma differs from the trained artifact")
         return config.sigma
-    return recorded[0] if recorded else 0.244
+    if recorded:
+        return recorded[0]
+    return 0.001 if config.pixel_head_weights else 0.244
