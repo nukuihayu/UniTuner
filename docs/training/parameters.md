@@ -269,7 +269,7 @@ FLUX.1 和 FLUX.2 的 flow-matching 自动使用 Musubi 训练采样。采样按
 | `save_every_updates` | integer；> 0 | `100` | 每 N 次有效更新同时导出正式权重与独立续训状态；末步也保存。 |
 | `max_resume_checkpoints` | integer；≥ 0 | `1` | 最多保留最近 N 份续训状态；默认 1，0 表示全部。 |
 | `max_weight_checkpoints` | integer；≥ 0 | `0` | 最多保留最近 N 组正式权重；默认 0 全保留，encoder 随组清理。 |
-| `tensorboard` | string / null | `null` | 事件根目录；只填目录，训练器自动建立带训练名的 run 子目录。 |
+| `tensorboard` | string / null | `null` | 事件根目录；只填目录，训练器自动建立带训练名的 run 子目录。 GZY UniTuner 模板存在可写的 `/workspace/tf-logs` 时，省略此项会按输出目录隔离并自动记录训练指标；显式路径优先。 缓存阶段另按每轮编码记录进度，`cache/percent` 不是整个多分辨率任务的总进度。 |
 | `save_precision` | "fp32", "fp16", "bf16" | `"fp32"` | 正式权重导出精度 fp32/bf16/fp16；不改变续训状态的训练 dtype。 |
 | `adapter_format` | "comfyui", "diffusers" | `"comfyui"` | LoRA 默认使用 ComfyUI 兼容格式；diffusers 导出官方 PEFT A/B 格式，仅支持普通 LoRA。 |
 | `checkpoint_storage` | "complete", "frozen-reference" | `"frozen-reference"` | complete 包含完整续训张量；frozen-reference 省略重复冻结参数，恢复需完全相同底模。 |

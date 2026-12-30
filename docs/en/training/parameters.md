@@ -269,7 +269,7 @@ For the remaining image families and Wan, shifted sampling draws uniform indices
 | `save_every_updates` | integer；> 0 | `100` | Export weights and independent resume state every N effective updates, plus the final update. |
 | `max_resume_checkpoints` | integer；≥ 0 | `1` | Keep the newest N resume snapshots; default 1, 0 keeps all. |
 | `max_weight_checkpoints` | integer；≥ 0 | `0` | Keep the newest N weight sets; default 0 keeps all, including companion encoders. |
-| `tensorboard` | string / null | `null` | Event root directory; the trainer automatically creates a run subdirectory from the training name. |
+| `tensorboard` | string / null | `null` | Event root directory; the trainer automatically creates a run subdirectory from the training name. On GZY UniTuner images with writable `/workspace/tf-logs`, omitting this setting enables training metrics scoped by output directory. Explicit paths take precedence. Cache progress is logged separately per encoding pass; `cache/percent` is not an aggregate across resolutions. |
 | `save_precision` | "fp32", "fp16", "bf16" | `"fp32"` | Export dtype fp32/bf16/fp16 for inference weights; resume retains training dtypes. |
 | `adapter_format` | "comfyui", "diffusers" | `"comfyui"` | ComfyUI-compatible adapters by default; diffusers exports official PEFT A/B tensors for vanilla LoRA only. |
 | `checkpoint_storage` | "complete", "frozen-reference" | `"frozen-reference"` | complete includes full training tensors; frozen-reference omits duplicate frozen parameters and requires the identical base. |
